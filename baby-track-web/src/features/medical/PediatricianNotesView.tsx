@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Header } from '@/components/layout/Header';
@@ -22,7 +23,7 @@ export function PediatricianNotesView() {
   const [loading, setLoading] = useState(false);
 
   // Form state
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [concern, setConcern] = useState('');
   const [noteText, setNoteText] = useState('');
 

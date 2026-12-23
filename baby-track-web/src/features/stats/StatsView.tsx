@@ -899,10 +899,10 @@ export function StatsView() {
     }
 
     return [
-      { name: 'Wet', value: stats.wetCount, color: '#2196f3' },
-      { name: 'Full', value: stats.fullCount, color: '#795548' },
+      { name: t('stats.labels.Wet'), value: stats.wetCount, color: '#2196f3' },
+      { name: t('stats.labels.Full'), value: stats.fullCount, color: '#795548' },
     ].filter((entry) => entry.value > 0);
-  }, [stats]);
+  }, [stats, t]);
 
   const groupedHistory = useMemo(() => {
     if (viewMode !== 'history') {
@@ -1008,17 +1008,26 @@ export function StatsView() {
       <div className="px-4 py-4 space-y-4">
         <div className="flex justify-center">
           <SegmentedControl
-            options={viewModeOptions}
+            options={viewModeOptions.map(option => ({ ...option, label: t('stats.labels.' + option.label.replaceAll(' ', '_')) }))}
             value={viewMode}
             onChange={(value) => startViewTransition(() => setViewMode(value as ViewMode))}
           />
         </div>
 
+        {hasMore && viewMode !== 'history' && (
+          <Card className="border border-amber-200">
+            <p className="text-sm text-amber-800">{t('stats.partialData')}</p>
+            <Button type="button" variant="outline" onClick={loadMore} disabled={isLoadingMore} className="mt-2">
+              {isLoadingMore ? t('stats.loadingOlder') : t('stats.loadOlder')}
+            </Button>
+            {loadMoreError && <p role="alert" className="text-sm text-red-600">{t('stats.loadOlderError')}</p>}
+          </Card>
+        )}
         {viewMode === 'stats' && stats && (
           <>
             <div className="flex justify-center">
               <SegmentedControl
-                options={filterOptions}
+                options={filterOptions.map(option => ({ ...option, label: t('stats.labels.' + option.label.replaceAll(' ', '_')) }))}
                 value={timeFilter}
                 onChange={(value) => startViewTransition(() => setTimeFilter(value as TimeFilter))}
               />
@@ -1028,63 +1037,63 @@ export function StatsView() {
               <Card className="border-l-4 border-l-pink-500">
                 <div className="flex items-center gap-2 mb-2">
                   <Baby className="w-4 h-4 text-pink-500" />
-                  <span className="text-sm font-medium text-gray-600">Nursing</span>
+                  <span className="text-sm font-medium text-gray-600">{t('stats.labels.Nursing')}</span>
                 </div>
                 <p className="text-2xl font-bold text-gray-900">{stats.nursingCount}</p>
-                <p className="text-xs text-gray-500">{formatDuration(stats.feedingTime)} total</p>
+                <p className="text-xs text-gray-500">{formatDuration(stats.feedingTime)} {t('stats.total')}</p>
               </Card>
 
               <Card className="border-l-4 border-l-blue-500">
                 <div className="flex items-center gap-2 mb-2">
                   <Droplet className="w-4 h-4 text-blue-500" />
-                  <span className="text-sm font-medium text-gray-600">Pumped</span>
+                  <span className="text-sm font-medium text-gray-600">{t('stats.labels.Pumped')}</span>
                 </div>
                 <p className="text-2xl font-bold text-gray-900">{stats.pumpVolume.toFixed(1)} {volumeUnit}</p>
-                <p className="text-xs text-gray-500">{stats.pumpCount} sessions</p>
+                <p className="text-xs text-gray-500">{stats.pumpCount} {t('stats.sessions')}</p>
               </Card>
 
               <Card className="border-l-4 border-l-purple-500">
                 <div className="flex items-center gap-2 mb-2">
                   <Milk className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium text-gray-600">Bottles</span>
+                  <span className="text-sm font-medium text-gray-600">{t('stats.labels.Bottles')}</span>
                 </div>
                 <p className="text-2xl font-bold text-gray-900">{stats.bottleVolume.toFixed(1)} {volumeUnit}</p>
-                <p className="text-xs text-gray-500">{stats.bottleCount} feedings</p>
+                <p className="text-xs text-gray-500">{stats.bottleCount} {t('stats.feedings')}</p>
               </Card>
 
               <Card className="border-l-4 border-l-indigo-500">
                 <div className="flex items-center gap-2 mb-2">
                   <Moon className="w-4 h-4 text-indigo-500" />
-                  <span className="text-sm font-medium text-gray-600">Sleep</span>
+                  <span className="text-sm font-medium text-gray-600">{t('stats.labels.Sleep')}</span>
                 </div>
                 <p className="text-2xl font-bold text-gray-900">{formatSleepDuration(stats.sleepTime)}</p>
-                <p className="text-xs text-gray-500">{stats.napCount} naps, {stats.nightCount} night</p>
+                <p className="text-xs text-gray-500">{stats.napCount} {t('stats.naps')}, {stats.nightCount} {t('stats.night')}</p>
               </Card>
 
               <Card className="border-l-4 border-l-orange-500">
                 <div className="flex items-center gap-2 mb-2">
                   <Gamepad2 className="w-4 h-4 text-orange-500" />
-                  <span className="text-sm font-medium text-gray-600">Play Time</span>
+                  <span className="text-sm font-medium text-gray-600">{t('stats.labels.Play_Time')}</span>
                 </div>
                 <p className="text-2xl font-bold text-gray-900">{formatDuration(stats.playTime)}</p>
-                <p className="text-xs text-gray-500">{stats.playCount} sessions</p>
+                <p className="text-xs text-gray-500">{stats.playCount} {t('stats.sessions')}</p>
               </Card>
 
               <Card className="border-l-4 border-l-lime-500">
                 <div className="flex items-center gap-2 mb-2">
                   <Footprints className="w-4 h-4 text-lime-500" />
-                  <span className="text-sm font-medium text-gray-600">Walks</span>
+                  <span className="text-sm font-medium text-gray-600">{t('stats.labels.Walks')}</span>
                 </div>
                 <p className="text-2xl font-bold text-gray-900">{formatDuration(stats.walkTime)}</p>
-                <p className="text-xs text-gray-500">{stats.walkCount} walks</p>
+                <p className="text-xs text-gray-500">{stats.walkCount} {t('stats.walks')}</p>
               </Card>
             </div>
 
             <Card>
               <div className="flex items-center gap-2 mb-4">
                 <Leaf className="w-5 h-5 text-green-500" />
-                <h3 className="font-semibold text-gray-900">Diapers</h3>
-                <span className="text-gray-500">({stats.diaperCount} total)</span>
+                <h3 className="font-semibold text-gray-900">{t('stats.labels.Diapers')}</h3>
+                <span className="text-gray-500">({stats.diaperCount} {t('stats.total')})</span>
               </div>
 
               {diaperPieData.length > 0 ? (
@@ -1124,7 +1133,7 @@ export function StatsView() {
 
             {feedingChartData.length > 0 && (
               <Card>
-                <h3 className="font-semibold text-gray-900 mb-4">Feeding Activity</h3>
+                <h3 className="font-semibold text-gray-900 mb-4">{t('stats.labels.Feeding_Activity')}</h3>
                 <div className="h-48">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={feedingChartData}>
@@ -1160,7 +1169,7 @@ export function StatsView() {
           <>
             <div className="flex justify-center">
               <SegmentedControl
-                options={historyFilterOptions}
+                options={historyFilterOptions.map(option => ({ ...option, label: t('stats.labels.' + option.label.replaceAll(' ', '_')) }))}
                 value={historyFilter}
                 onChange={(value) => startViewTransition(() => setHistoryFilter(value as HistoryFilter))}
               />
@@ -1517,7 +1526,7 @@ export function StatsView() {
           </>
         )}
 
-        {hasMore && (viewMode === 'history' || (viewMode === 'stats' && timeFilter === 'all')) && (
+        {hasMore && viewMode === 'history' && (
           <div className="flex flex-col items-center gap-2 py-2">
             <Button
               type="button"

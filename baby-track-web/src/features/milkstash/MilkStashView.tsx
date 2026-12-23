@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Header } from '@/components/layout/Header';
@@ -37,7 +38,7 @@ export function MilkStashView() {
   const [editLocation, setEditLocation] = useState<MilkStorageLocation>('fridge');
 
   // Form state
-  const [pumpedDate, setPumpedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [pumpedDate, setPumpedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [volume, setVolume] = useState('');
   const [location, setLocation] = useState<MilkStorageLocation>('fridge');
   const [notes, setNotes] = useState('');

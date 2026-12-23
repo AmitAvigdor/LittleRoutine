@@ -108,7 +108,7 @@ export function Header({
                     className="fixed inset-0 z-40"
                     onClick={() => setShowDropdown(false)}
                   />
-                  <div className="absolute top-full left-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1 z-50">
+                  <div className="absolute top-full start-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1 z-50">
                     {babies.map((baby) => {
                       const color = BABY_COLOR_CONFIG[baby.color]?.hex || '#9c27b0';
                       const isSelected = baby.id === selectedBaby.id;

@@ -111,7 +111,7 @@ export function MainLayout() {
             </div>
           }
         >
-          <Outlet key={dataRefreshVersion} />
+          <Outlet key={user?.uid + ":" + selectedBabyId + ":" + dataRefreshVersion} />
         </Suspense>
       </main>
       <BottomNav />

@@ -42,6 +42,7 @@ interface SmartSuggestionInput {
   hasActiveFeeding?: boolean;
   hasActiveSleep?: boolean;
   now?: Date;
+  language?: string;
 }
 
 type NapTimeBucket = 'early-morning' | 'morning' | 'midday' | 'afternoon' | 'evening';
@@ -695,7 +696,18 @@ export function buildSmartSuggestion({
   hasActiveFeeding = false,
   hasActiveSleep = false,
   now = new Date(),
+  language = 'en',
 }: SmartSuggestionInput): SmartSuggestion | null {
+  const hebrew = language.startsWith('he');
+  const localText = (english: string, hebrewText: string) => hebrew ? hebrewText : english;
+  const durationText = (minutes: number) => hebrew
+    ? formatMinutesAsDuration(minutes).replace(' hr', ' שע׳').replace(' min', ' דק׳')
+    : formatMinutesAsDuration(minutes);
+  const clockText = (date: Date) => format(date, hebrew ? 'HH:mm' : 'h:mm a');
+  const clockMinutesText = (minutes: number) => {
+    const date = new Date(2026, 0, 1, 0, minutes);
+    return hebrew ? clockText(date) : formatClockMinutesAsTime(minutes);
+  };
   const activeSleep = sleepSessions.find(
     (session) => session.isActive && parseISO(session.startTime).getTime() <= now.getTime()
   );
@@ -721,11 +733,11 @@ export function buildSmartSuggestion({
 
       return {
         kind: 'sleep',
-        title: isOverdue ? 'Waking Soon' : 'Likely Wake-Up',
+        title: isOverdue ? localText('Waking Soon', 'התעוררות בקרוב') : localText('Likely Wake-Up', 'שעת התעוררות משוערת'),
         message: isOverdue
-          ? `Usually wakes around ${format(dueAt, 'h:mm a')}.`
-          : `Likely to wake around ${format(dueAt, 'h:mm a')}.`,
-        detail: `${activeSleep.type === 'night' ? 'Night sleep' : 'Nap'} has been going for ${formatMinutesAsDuration(minutesAsleep)}. ${sleepDurationEstimate.label.charAt(0).toUpperCase() + sleepDurationEstimate.label.slice(1)} usually last about ${formatMinutesAsDuration(sleepDurationEstimate.minutes)}.`,
+          ? localText(`Usually wakes around ${clockText(dueAt)}.`, `בדרך כלל מתעורר/ת בסביבות ${clockText(dueAt)}.`)
+          : localText(`Likely to wake around ${clockText(dueAt)}.`, `זמן התעוררות משוער ${clockText(dueAt)}.`),
+        detail: localText(`${activeSleep.type === 'night' ? 'Night sleep' : 'Nap'} has been going for ${durationText(minutesAsleep)}. ${sleepDurationEstimate.label.charAt(0).toUpperCase() + sleepDurationEstimate.label.slice(1)} usually last about ${durationText(sleepDurationEstimate.minutes)}.`, `משך השינה עד כה ${durationText(minutesAsleep)}. משך שינה רגיל כ־${durationText(sleepDurationEstimate.minutes)}.`),
         isOverdue,
         actionKind: null,
         sleepType: activeSleep.type,
@@ -734,9 +746,9 @@ export function buildSmartSuggestion({
 
     return {
       kind: 'sleep',
-      title: 'Sleeping Now',
-      message: activeSleep.type === 'night' ? 'Night sleep is in progress.' : 'Nap is in progress.',
-      detail: `This ${activeSleep.type === 'night' ? 'night sleep' : 'nap'} has been going for ${formatMinutesAsDuration(minutesAsleep)}. We will estimate wake-up time after a little more sleep history.`,
+      title: localText('Sleeping Now', 'ישן/ה עכשיו'),
+      message: activeSleep.type === 'night' ? localText('Night sleep is in progress.', 'שנת לילה פעילה.') : localText('Nap is in progress.', 'תנומה פעילה.'),
+      detail: localText(`This ${activeSleep.type === 'night' ? 'night sleep' : 'nap'} has been going for ${durationText(minutesAsleep)}. We will estimate wake-up time after a little more sleep history.`, `משך השינה עד כה ${durationText(minutesAsleep)}. זמן ההתעוררות יחושב לאחר תיעוד נוסף.`),
       isOverdue: false,
       actionKind: null,
       sleepType: activeSleep.type,
@@ -760,9 +772,9 @@ export function buildSmartSuggestion({
   if (trackedDays < 2) {
     return {
       kind: 'learning',
-      title: 'Learning your patterns...',
-      message: 'Keep tracking for another day or two and smart suggestions will start feeling personal.',
-      detail: 'We need a little more history before we can predict feeding and sleep rhythms.',
+      title: localText('Learning your patterns...', 'לומדים את השגרה שלכם'),
+      message: localText('Keep tracking for another day or two and smart suggestions will start feeling personal.', 'המשיכו לתעד עוד יום או יומיים כדי לקבל הצעות מותאמות.'),
+      detail: localText('We need a little more history before we can predict feeding and sleep rhythms.', 'נדרשות עוד רשומות כדי להעריך את זמני האכלה והשינה.'),
       isOverdue: false,
       actionKind: null,
       sleepType: null,
@@ -802,11 +814,11 @@ export function buildSmartSuggestion({
       const isOverdue = elapsedSinceLastFeed >= averageFeedingGapMinutes;
       candidates.push({
         kind: 'feeding',
-        title: isOverdue ? 'Hungry Soon' : 'Hungry Soon',
+        title: isOverdue ? localText('Hungry Soon', 'האכלה בקרוב') : localText('Hungry Soon', 'האכלה בקרוב'),
         message: isOverdue
-          ? 'The usual feeding window is here.'
-          : 'A feeding window is coming up soon.',
-        detail: `Last feeding was ${formatMinutesAsDuration(elapsedSinceLastFeed)} ago. The ${feedingGapEstimate?.label ?? 'recent awake feeding rhythm'} is about every ${formatMinutesAsDuration(averageFeedingGapMinutes)}.`,
+          ? localText('The usual feeding window is here.', 'הגיע חלון ההאכלה הרגיל.')
+          : localText('A feeding window is coming up soon.', 'חלון ההאכלה מתקרב.'),
+        detail: localText(`Last feeding was ${durationText(elapsedSinceLastFeed)} ago. The ${feedingGapEstimate?.label ?? 'recent awake feeding rhythm'} is about every ${durationText(averageFeedingGapMinutes)}.`, `האכלה אחרונה לפני ${durationText(elapsedSinceLastFeed)}. מרווח האכלה משוער כ־${durationText(averageFeedingGapMinutes)}.`),
         isOverdue,
         actionKind: feedingTypePreference === 'formula' ? 'open-feed' : 'start-feeding',
         sleepType: null,
@@ -818,9 +830,9 @@ export function buildSmartSuggestion({
         dueAt,
         suggestion: {
           kind: 'feeding',
-          title: 'Looking Ahead',
-          message: `Next likely feed around ${format(dueAt, 'h:mm a')}.`,
-          detail: `The ${feedingGapEstimate?.label ?? 'recent awake feeding rhythm'} is about every ${formatMinutesAsDuration(averageFeedingGapMinutes)}.`,
+          title: localText('Looking Ahead', 'בהמשך היום'),
+          message: localText(`Next likely feed around ${clockText(dueAt)}.`, `האכלה הבאה בסביבות ${clockText(dueAt)}.`),
+          detail: localText(`The ${feedingGapEstimate?.label ?? 'recent awake feeding rhythm'} is about every ${durationText(averageFeedingGapMinutes)}.`, `מרווח האכלה משוער כ־${durationText(averageFeedingGapMinutes)}.`),
           isOverdue: false,
           actionKind: feedingTypePreference === 'formula' ? 'open-feed' : 'start-feeding',
           sleepType: null,
@@ -893,9 +905,9 @@ export function buildSmartSuggestion({
     if (!predictedSleepTime) {
       return upcomingOptions[0]?.suggestion ?? {
         kind: 'learning',
-        title: 'Looking Ahead',
-        message: 'We are watching for the next feeding or sleep window.',
-        detail: 'Keep logging feedings and sleep to make these suggestions more personal.',
+        title: localText('Looking Ahead', 'בהמשך היום'),
+        message: localText('We are watching for the next feeding or sleep window.', 'עוקבים אחר חלון ההאכלה או השינה הבא.'),
+        detail: localText('Keep logging feedings and sleep to make these suggestions more personal.', 'המשיכו לתעד האכלות ושינה כדי לשפר את ההצעות.'),
         isOverdue: false,
         actionKind: null,
       };
@@ -925,25 +937,25 @@ export function buildSmartSuggestion({
         kind: 'sleep',
         title: isLikelyNightSleep
           ? isFeedNearBedtime
-            ? 'Feed, Then Bedtime'
-            : 'Time for Bed'
-          : 'Time for a Nap',
+            ? localText('Feed, Then Bedtime', 'האכלה ואז שנת לילה')
+            : localText('Time for Bed', 'זמן לשנת לילה')
+          : localText('Time for a Nap', 'זמן לתנומה'),
         message: isOverdue
           ? isLikelyNightSleep
             ? isFeedNearBedtime
-              ? 'A feeding and bedtime window are open right now.'
-              : 'The bedtime window is open right now.'
-            : 'The nap window is open right now.'
+              ? localText('A feeding and bedtime window are open right now.', 'חלון האכלה ושנת לילה פתוח כעת.')
+              : localText('The bedtime window is open right now.', 'חלון שנת הלילה פתוח כעת.')
+            : localText('The nap window is open right now.', 'חלון התנומה פתוח כעת.')
           : isLikelyNightSleep
             ? isFeedNearBedtime
-              ? 'A feeding and bedtime window are coming up soon.'
-              : 'Bedtime is coming up soon.'
-            : 'A nap window is coming up soon.',
+              ? localText('A feeding and bedtime window are coming up soon.', 'חלון האכלה ושנת לילה מתקרב.')
+              : localText('Bedtime is coming up soon.', 'זמן שנת הלילה מתקרב.')
+            : localText('A nap window is coming up soon.', 'חלון התנומה מתקרב.'),
         detail: isLikelyNightSleep && typicalNightSleepStart !== null
           ? isFeedNearBedtime && feedingDueAt !== null
-            ? `Baby has been awake for ${formatMinutesAsDuration(awakeMinutes)}. The next feed is likely around ${format(feedingDueAt, 'h:mm a')}, and bedtime usually follows around ${format(predictedSleepTime, 'h:mm a')}.`
-            : `Baby has been awake for ${formatMinutesAsDuration(awakeMinutes)}. The recent pre-bed wake window is about ${formatMinutesAsDuration(referenceWakeWindowMinutes)}, and night sleep often starts around ${formatClockMinutesAsTime(typicalNightSleepStart)}.`
-          : `Baby has been awake for ${formatMinutesAsDuration(awakeMinutes)}. The ${referenceWakeWindowLabel} is about ${formatMinutesAsDuration(referenceWakeWindowMinutes)}.`,
+            ? localText(`Baby has been awake for ${durationText(awakeMinutes)}. The next feed is likely around ${clockText(feedingDueAt)}, and bedtime usually follows around ${clockText(predictedSleepTime)}.`, `משך הערות ${durationText(awakeMinutes)}. האכלה משוערת ב־${clockText(feedingDueAt)} ושנת לילה בסביבות ${clockText(predictedSleepTime)}.`)
+            : localText(`Baby has been awake for ${durationText(awakeMinutes)}. The recent pre-bed wake window is about ${durationText(referenceWakeWindowMinutes)}, and night sleep often starts around ${clockMinutesText(typicalNightSleepStart)}.`, `משך הערות ${durationText(awakeMinutes)}. חלון הערות לפני הלילה כ־${durationText(referenceWakeWindowMinutes)}, ושנת לילה לרוב ב־${clockMinutesText(typicalNightSleepStart)}.`)
+          : localText(`Baby has been awake for ${durationText(awakeMinutes)}. The ${referenceWakeWindowLabel} is about ${durationText(referenceWakeWindowMinutes)}.`, `משך הערות ${durationText(awakeMinutes)}. חלון ערות משוער כ־${durationText(referenceWakeWindowMinutes)}.`),
         isOverdue,
         actionKind:
           isFeedNearBedtime && feedingTypePreference !== 'formula'
@@ -951,7 +963,7 @@ export function buildSmartSuggestion({
             : isFeedNearBedtime
               ? 'open-feed'
               : 'start-sleep',
-        actionLabel: isFeedNearBedtime ? 'Start Feed First' : isLikelyNightSleep ? 'Start Bedtime' : null,
+        actionLabel: isFeedNearBedtime ? localText('Start Feed First', 'התחלת האכלה תחילה') : isLikelyNightSleep ? localText('Start Bedtime', 'התחלת שנת לילה') : null,
         sleepType: isLikelyNightSleep ? 'night' : 'nap',
         priority: isOverdue
           ? (isFeedNearBedtime ? 340 : 300) + (awakeMinutes - referenceWakeWindowMinutes)
@@ -962,17 +974,17 @@ export function buildSmartSuggestion({
         dueAt: predictedSleepTime,
         suggestion: {
           kind: 'sleep',
-          title: 'Looking Ahead',
+          title: localText('Looking Ahead', 'בהמשך היום'),
           message: isLikelyNightSleep
             ? isFeedNearBedtime && feedingDueAt !== null
-              ? `Feed and bedtime likely around ${format(feedingDueAt, 'h:mm a')} to ${format(predictedSleepTime, 'h:mm a')}.`
-              : `Bedtime likely around ${format(predictedSleepTime, 'h:mm a')}.`
-            : `Next likely nap around ${format(predictedSleepTime, 'h:mm a')}.`,
+              ? localText(`Feed and bedtime likely around ${clockText(feedingDueAt)} to ${clockText(predictedSleepTime)}.`, `האכלה ושנת לילה צפויות בין ${clockText(feedingDueAt)} ל־${clockText(predictedSleepTime)}.`)
+              : localText(`Bedtime likely around ${clockText(predictedSleepTime)}.`, `שנת לילה משוערת בסביבות ${clockText(predictedSleepTime)}.`)
+            : localText(`Next likely nap around ${clockText(predictedSleepTime)}.`, `תנומה הבאה בסביבות ${clockText(predictedSleepTime)}.`),
           detail: isLikelyNightSleep && typicalNightSleepStart !== null
             ? isFeedNearBedtime && feedingDueAt !== null
-              ? `The next feed is likely around ${format(feedingDueAt, 'h:mm a')}, and bedtime often starts around ${formatClockMinutesAsTime(typicalNightSleepStart)}.`
-              : `The recent pre-bed wake window is about ${formatMinutesAsDuration(referenceWakeWindowMinutes)}, and night sleep often starts around ${formatClockMinutesAsTime(typicalNightSleepStart)}.`
-            : `The ${referenceWakeWindowLabel} is about ${formatMinutesAsDuration(referenceWakeWindowMinutes)}.`,
+              ? localText(`The next feed is likely around ${clockText(feedingDueAt)}, and bedtime often starts around ${clockMinutesText(typicalNightSleepStart)}.`, `האכלה משוערת ב־${clockText(feedingDueAt)} ושנת לילה לרוב ב־${clockMinutesText(typicalNightSleepStart)}.`)
+              : localText(`The recent pre-bed wake window is about ${durationText(referenceWakeWindowMinutes)}, and night sleep often starts around ${clockMinutesText(typicalNightSleepStart)}.`, `חלון ערות לפני הלילה כ־${durationText(referenceWakeWindowMinutes)} ושנת לילה לרוב ב־${clockMinutesText(typicalNightSleepStart)}.`)
+            : localText(`The ${referenceWakeWindowLabel} is about ${durationText(referenceWakeWindowMinutes)}.`, `חלון הערות המשוער כ־${durationText(referenceWakeWindowMinutes)}.`),
           isOverdue: false,
           actionKind:
             isFeedNearBedtime && feedingTypePreference !== 'formula'
@@ -980,7 +992,7 @@ export function buildSmartSuggestion({
               : isFeedNearBedtime
                 ? 'open-feed'
                 : 'start-sleep',
-          actionLabel: isFeedNearBedtime ? 'Start Feed First' : isLikelyNightSleep ? 'Start Bedtime' : null,
+          actionLabel: isFeedNearBedtime ? localText('Start Feed First', 'התחלת האכלה תחילה') : isLikelyNightSleep ? localText('Start Bedtime', 'התחלת שנת לילה') : null,
           sleepType: isLikelyNightSleep ? 'night' : 'nap',
         },
       });
@@ -998,9 +1010,9 @@ export function buildSmartSuggestion({
 
     return {
       kind: 'learning',
-      title: 'Looking Ahead',
-      message: 'We are watching for the next feeding or sleep window.',
-      detail: 'Keep logging feedings and sleep to make these suggestions more personal.',
+      title: localText('Looking Ahead', 'בהמשך היום'),
+      message: localText('We are watching for the next feeding or sleep window.', 'עוקבים אחר חלון ההאכלה או השינה הבא.'),
+      detail: localText('Keep logging feedings and sleep to make these suggestions more personal.', 'המשיכו לתעד האכלות ושינה כדי לשפר את ההצעות.'),
       isOverdue: false,
       actionKind: null,
       sleepType: null,

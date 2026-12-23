@@ -84,6 +84,15 @@ describe('Timer', () => {
       expect(onStart).toHaveBeenCalledTimes(1);
     });
 
+    it('resumes an existing timer without starting a duplicate session', () => {
+      const onStart = vi.fn();
+      const onResume = vi.fn();
+      render(<Timer initialSeconds={60} isPaused={true} onStart={onStart} onResume={onResume} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start or resume' }));
+      expect(onResume).toHaveBeenCalledTimes(1);
+      expect(onStart).not.toHaveBeenCalled();
+    });
+
     it('calls onStop callback with total seconds', () => {
       const onStop = vi.fn();
       render(<Timer initialSeconds={100} isRunning={true} onStop={onStop} />);

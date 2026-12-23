@@ -8,6 +8,7 @@ import { useAppStore } from '@/stores/appStore';
 import { db } from '@/lib/firestoreClient';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { FileText, Download, FileJson, Table } from 'lucide-react';
+import { toast } from '@/stores/toastStore';
 import { clsx } from 'clsx';
 
 type ExportFormat = 'json' | 'csv';
@@ -53,6 +54,8 @@ export function ExportView() {
     const data: Record<string, unknown[]> = {};
     const counts: Record<string, number> = {};
     const dateFilter = getDateFilter();
+    const now = new Date();
+    const endFilter = dateRange === 'lastMonth' ? new Date(now.getFullYear(), now.getMonth(), 1).toISOString() : null;
 
     for (const col of collections) {
       try {
@@ -72,8 +75,13 @@ export function ExportView() {
           docs = docs.filter(doc => {
             const docDate = (doc as { date?: string; startTime?: string; timestamp?: string }).date
               || (doc as { startTime?: string }).startTime
-              || (doc as { timestamp?: string }).timestamp;
-            return docDate && docDate >= dateFilter;
+              || (doc as { timestamp?: string }).timestamp
+              || (doc as { achievedDate?: string }).achievedDate
+              || (doc as { administeredDate?: string }).administeredDate
+              || (doc as { scheduledDate?: string }).scheduledDate;
+            if (!docDate) return false;
+            const date = new Date(docDate.length === 10 ? docDate + "T00:00:00" : docDate).getTime();
+            return date >= Date.parse(dateFilter) && (!endFilter || date < Date.parse(endFilter));
           });
         }
 
@@ -81,8 +89,7 @@ export function ExportView() {
         counts[col.id] = docs.length;
       } catch (error) {
         console.error(`Error fetching ${col.id}:`, error);
-        data[col.id] = [];
-        counts[col.id] = 0;
+        throw error;
       }
     }
 
@@ -149,6 +156,7 @@ export function ExportView() {
       URL.revokeObjectURL(url);
     } catch (error) {
       console.error('Error exporting data:', error);
+      toast.error(t('export.failed'));
     } finally {
       setLoading(false);
     }
@@ -156,8 +164,15 @@ export function ExportView() {
 
   const handlePreview = async () => {
     setLoading(true);
-    await fetchData();
-    setLoading(false);
+    try {
+      await fetchData();
+    } catch (error) {
+      console.error('Error previewing export:', error);
+      setStats({});
+      toast.error(t('export.failed'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const totalRecords = Object.values(stats).reduce((sum, count) => sum + count, 0);

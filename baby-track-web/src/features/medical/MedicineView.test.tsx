@@ -4,7 +4,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useAppStore } from '@/stores/appStore';
 import { useHomeStore } from '@/stores/homeStore';
 import { MemoryRouter } from 'react-router-dom';
-import { completeOneTimeMedicine, createMedicineLog, updateMedicine } from '@/lib/firestore';
+import { completeOneTimeMedicine, createMedicineLog, updateMedicine, subscribeToMedicineLogs } from '@/lib/firestore';
 import type { Medicine } from '@/types';
 import { MedicineView } from './MedicineView';
 
@@ -96,6 +96,53 @@ describe('MedicineView', () => {
     );
     expect(createMedicineLog).not.toHaveBeenCalled();
     expect(useHomeStore.getState().medicines[0].isActive).toBe(false);
+  });
+
+  it('records a past dose even when today is already complete', async () => {
+    const dailyMedicine: Medicine = { ...medicine, frequency: 'onceDaily' };
+    const todayLog = {
+      id: 'today', medicineId: medicine.id, babyId: mockBaby.id, userId: mockUser.uid,
+      timestamp: new Date('2026-08-14T08:00:00').toISOString(), givenBy: null, notes: null,
+      createdAt: medicine.createdAt, updatedAt: medicine.updatedAt,
+    };
+    useHomeStore.setState({ medicines: [dailyMedicine], medicineLogs: { [medicine.id]: [todayLog] } });
+    vi.mocked(subscribeToMedicineLogs).mockImplementation((_id, callback) => {
+      callback([todayLog]);
+      return vi.fn();
+    });
+    render(<MemoryRouter><MedicineView /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Log past dose for Acamoli' }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-08-13' } });
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '19:30' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    expect(createMedicineLog).toHaveBeenCalledWith(medicine.id, mockBaby.id, mockUser.uid, {
+      timestamp: new Date('2026-08-13T19:30:00').toISOString(),
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('rejects a future timestamp and an already recorded minute', async () => {
+    const log = {
+      id: 'existing', medicineId: medicine.id, babyId: mockBaby.id, userId: mockUser.uid,
+      timestamp: new Date('2026-08-14T08:00:20').toISOString(), givenBy: null, notes: null,
+      createdAt: medicine.createdAt, updatedAt: medicine.updatedAt,
+    };
+    useHomeStore.setState({ medicines: [medicine], medicineLogs: { [medicine.id]: [log] } });
+    vi.mocked(subscribeToMedicineLogs).mockImplementation((_id, callback) => {
+      callback([log]);
+      return vi.fn();
+    });
+    render(<MemoryRouter><MedicineView /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Log past dose for Acamoli' }));
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '15:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a valid date and time in the past.');
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '08:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('A dose is already recorded at this time.');
+    expect(createMedicineLog).not.toHaveBeenCalled();
   });
 
   afterEach(() => {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isToday, parseISO } from 'date-fns';
+import { format, isToday, parseISO } from 'date-fns';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -88,6 +88,8 @@ export function MedicineView() {
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
   const [selectedMedicineId, setSelectedMedicineId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [manualMedicine, setManualMedicine] = useState<Medicine | null>(null);
+  const [loggingDose, setLoggingDose] = useState(false);
 
   // Reminder modal state
   const [showReminder, setShowReminder] = useState(false);
@@ -287,11 +289,11 @@ export function MedicineView() {
     }
   };
 
-  const handleGiveMedicine = async (medicine: Medicine) => {
-    if (!user || !selectedBaby) return;
+  const handleGiveMedicine = async (medicine: Medicine, manualTimestamp?: string) => {
+    if (!user || !selectedBaby || medicine.babyId !== selectedBaby.id || loggingDose) return false;
 
     // Check if dose can be given
-    if (!canGiveDose(medicine)) {
+    if (!manualTimestamp && !canGiveDose(medicine)) {
       if (medicine.frequency === 'everyHours' && medicine.hoursInterval) {
         const logs = medicineLogs[medicine.id] || [];
         const hoursLeft = getHoursUntilNextDose(logs, medicine.hoursInterval);
@@ -301,10 +303,11 @@ export function MedicineView() {
       } else {
         toast.error('Maximum doses for today already given');
       }
-      return;
+      return false;
     }
 
-    const timestamp = new Date().toISOString();
+    const timestamp = manualTimestamp ?? new Date().toISOString();
+    setLoggingDose(true);
     const optimisticLogId = `optimistic-medicine-log-${medicine.id}-${Date.now()}`;
 
     addOptimisticMedicineLog(medicine.id, {
@@ -315,8 +318,8 @@ export function MedicineView() {
       timestamp,
       givenBy: null,
       notes: null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     });
 
     try {
@@ -327,11 +330,15 @@ export function MedicineView() {
         await createMedicineLog(medicine.id, selectedBaby.id, user.uid, { timestamp });
       }
       prefetchHomeData({ userId: user.uid, babyId: selectedBaby.id });
-      toast.success(`${medicine.name} dose logged`);
+      toast.success(t('medicineLog.saved', { name: medicine.name }));
+      return true;
     } catch (error) {
       removeMedicineLog(medicine.id, optimisticLogId);
       console.error('Error logging medicine:', error);
-      toast.error('Failed to log dose');
+      toast.error(t('medicineLog.failed'));
+      return false;
+    } finally {
+      setLoggingDose(false);
     }
   };
 
@@ -483,6 +490,8 @@ export function MedicineView() {
             medicine={selectedMedicine}
             onClose={() => setSelectedMedicineId(null)}
             onGive={() => handleGiveMedicine(selectedMedicine)}
+            onManual={() => setManualMedicine(selectedMedicine)}
+            loggingDose={loggingDose}
           />
         )}
 
@@ -507,7 +516,8 @@ export function MedicineView() {
                     onEdit={() => openEditForm(medicine)}
                     onDelete={() => handleDeleteMedicine(medicine)}
                     onSelect={() => setSelectedMedicineId(medicine.id)}
-                    canGive={canGive}
+                    onManual={() => setManualMedicine(medicine)}
+                    canGive={canGive && !loggingDose}
                     dosesToday={dosesToday}
                     maxDoses={maxDoses}
                     lastGivenAt={lastGivenAt}
@@ -537,6 +547,7 @@ export function MedicineView() {
                   onDelete={() => handleDeleteMedicine(medicine)}
                   onSelect={() => setSelectedMedicineId(medicine.id)}
                   lastGivenAt={medicineLogs[medicine.id]?.[0]?.timestamp}
+                  onManual={() => setManualMedicine(medicine)}
                   inactive
                 />
               ))}
@@ -552,8 +563,22 @@ export function MedicineView() {
           </Card>
         )}
 
+        {manualMedicine && (
+          <ManualMedicineLog
+            key={manualMedicine.id}
+            medicine={manualMedicine}
+            saving={loggingDose}
+            onClose={() => setManualMedicine(null)}
+            onSave={async (timestamp) => {
+              if (await handleGiveMedicine(manualMedicine, timestamp)) {
+                setManualMedicine(null);
+              }
+            }}
+          />
+        )}
+
         {/* Medicine Reminder Modal */}
-        {showReminder && currentMissedMedicines.length > 0 && (
+        {!manualMedicine && showReminder && currentMissedMedicines.length > 0 && (
           <MedicineReminderModal
             medicines={currentMissedMedicines}
             canGiveDose={canGiveDose}
@@ -581,6 +606,7 @@ export function MedicineView() {
 function MedicineCard({
   medicine,
   onGive,
+  onManual,
   onToggleActive,
   onEdit,
   onDelete,
@@ -594,6 +620,7 @@ function MedicineCard({
 }: {
   medicine: Medicine;
   onGive?: () => void;
+  onManual: () => void;
   onToggleActive: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -605,6 +632,7 @@ function MedicineCard({
   lastGivenAt?: string | null;
   hoursUntilNext?: number;
 }) {
+  const { t } = useTranslation();
   const freqConfig = MEDICATION_FREQUENCY_CONFIG[medicine.frequency];
 
   // Format wait time for everyHours
@@ -690,6 +718,15 @@ function MedicineCard({
           </button>
         </div>
       </div>
+      <button
+        type="button"
+        onClick={onManual}
+        className="mt-3 flex items-center gap-2 text-sm font-medium text-primary-600"
+        aria-label={t('medicineLog.manualFor', { name: medicine.name })}
+      >
+        <History className="w-4 h-4" />
+        {t('medicineLog.manual')}
+      </button>
     </Card>
   );
 }
@@ -786,11 +823,16 @@ function MedicineDetail({
   medicine,
   onClose,
   onGive,
+  onManual,
+  loggingDose,
 }: {
   medicine: Medicine;
   onClose: () => void;
   onGive: () => void;
+  onManual: () => void;
+  loggingDose: boolean;
 }) {
+  const { t } = useTranslation();
   const [logs, setLogs] = useState<MedicineLog[]>([]);
 
   useEffect(() => {
@@ -898,10 +940,15 @@ function MedicineDetail({
       <Button
         className={clsx('w-full mb-4', !canGive && 'opacity-50 cursor-not-allowed')}
         onClick={onGive}
-        disabled={!canGive}
+        disabled={!medicine.isActive || !canGive || loggingDose}
       >
         <Check className="w-4 h-4 mr-2" />
         {canGive ? 'Give Now' : 'Complete'}
+      </Button>
+
+      <Button variant="outline" className="w-full mb-4" onClick={onManual}>
+        <History className="w-4 h-4 me-2" />
+        {t('medicineLog.manual')}
       </Button>
 
       <div>
@@ -925,5 +972,65 @@ function MedicineDetail({
         )}
       </div>
     </Card>
+  );
+}
+
+
+function ManualMedicineLog({
+  medicine,
+  saving,
+  onClose,
+  onSave,
+}: {
+  medicine: Medicine;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (timestamp: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [time, setTime] = useState(() => format(new Date(), 'HH:mm'));
+  const [logs, setLogs] = useState<MedicineLog[] | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => subscribeToMedicineLogs(medicine.id, setLogs), [medicine.id]);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving || !logs) return;
+    const timestamp = new Date(date + 'T' + time);
+    if (!date || !time || Number.isNaN(timestamp.getTime()) || timestamp > new Date()) {
+      setError(t('medicineLog.invalidDate'));
+      return;
+    }
+    if (medicine.frequency === 'oneTime' && logs.length > 0) {
+      setError(t('medicineLog.oneTimeLogged'));
+      return;
+    }
+    if (logs.some(log => Math.floor(Date.parse(log.timestamp) / 60000) === Math.floor(timestamp.getTime() / 60000))) {
+      setError(t('medicineLog.duplicate'));
+      return;
+    }
+    setError('');
+    await onSave(timestamp.toISOString());
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="manual-medicine-title">
+      <Card className="w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <h3 id="manual-medicine-title" className="font-semibold text-lg text-gray-900">{t('medicineLog.manual')}</h3>
+        <p className="font-medium mt-2">{medicine.name} {medicine.dosage && '· ' + medicine.dosage}</p>
+        <p className="text-sm text-gray-500 mt-1">{t('medicineLog.description')}</p>
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <Input type="date" label={t('common.date')} value={date} max={format(new Date(), 'yyyy-MM-dd')} required disabled={saving} onChange={event => { setDate(event.target.value); setError(''); }} />
+          <Input type="time" label={t('common.time')} value={time} required disabled={saving} onChange={event => { setTime(event.target.value); setError(''); }} />
+          {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="flex-1" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" className="flex-1" disabled={saving || !logs}>{t(saving ? 'common.saving' : 'common.save')}</Button>
+          </div>
+        </form>
+      </Card>
+    </div>
   );
 }

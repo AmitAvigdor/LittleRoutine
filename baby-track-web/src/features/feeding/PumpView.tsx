@@ -35,6 +35,7 @@ export function PumpView({ baby }: PumpViewProps) {
   const [selectedSide, setSelectedSide] = useState<PumpSide>('both');
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
+  const [stoppedAt, setStoppedAt] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [volume, setVolume] = useState('');
   const [volumeUnit, setVolumeUnit] = useState<VolumeUnit>(settings?.preferredVolumeUnit || 'oz');
@@ -55,7 +56,7 @@ export function PumpView({ baby }: PumpViewProps) {
 
   // Entry mode state
   const [entryMode, setEntryMode] = useState<EntryMode>('timer');
-  const [manualDate, setManualDate] = useState(new Date().toISOString().split('T')[0]);
+  const [manualDate, setManualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [manualTime, setManualTime] = useState(format(new Date(), 'HH:mm'));
   const [manualDuration, setManualDuration] = useState('');
 
@@ -301,6 +302,7 @@ export function PumpView({ baby }: PumpViewProps) {
   const handleStop = useCallback((totalSeconds: number) => {
     setIsTimerRunning(false);
     setTimerSeconds(totalSeconds);
+    setStoppedAt(new Date().toISOString());
     setShowForm(true);
   }, []);
 
@@ -315,7 +317,7 @@ export function PumpView({ baby }: PumpViewProps) {
     setMomMood(null);
     setEditedStartTime(null);
     // Reset manual entry fields
-    setManualDate(new Date().toISOString().split('T')[0]);
+    setManualDate(format(new Date(), 'yyyy-MM-dd'));
     setManualTime(format(new Date(), 'HH:mm'));
     setManualDuration('');
   }, []);
@@ -446,11 +448,12 @@ export function PumpView({ baby }: PumpViewProps) {
           // Normal save - use endPumpSession
           await endPumpSession(
             sessionIdToSave,
-            new Date().toISOString(),
+            stoppedAt ?? new Date().toISOString(),
             volumeValue,
             volumeUnit,
             notes || null,
-            momMood
+            momMood,
+            timerSeconds
           );
         }
 

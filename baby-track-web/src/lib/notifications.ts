@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 // Notification utilities for browser notifications
 
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -17,21 +18,25 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   return result as NotificationPermissionStatus;
 }
 
-export function showNotification(
+export async function showNotification(
   title: string,
   options?: NotificationOptions
-): Notification | null {
-  if (getNotificationPermission() !== 'granted') return null;
+): Promise<boolean> {
+  if (getNotificationPermission() !== 'granted') return false;
 
   try {
-    return new Notification(title, {
+    const notificationOptions = {
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
       ...options,
-    });
+    };
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration?.active) await registration.showNotification(title, notificationOptions);
+    else new Notification(title, notificationOptions);
+    return true;
   } catch (error) {
     console.error('Failed to show notification:', error);
-    return null;
+    return false;
   }
 }
 
@@ -79,7 +84,7 @@ export function setLastDiaperActivity(timestamp: string): void {
 }
 
 export function getMedicineNotifiedToday(): Set<string> {
-  const today = new Date().toISOString().split('T')[0];
+  const today = format(new Date(), 'yyyy-MM-dd');
   const storedDate = localStorage.getItem(STORAGE_KEYS.MEDICINE_NOTIFIED_DATE);
 
   // Reset if it's a new day

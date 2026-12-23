@@ -48,7 +48,7 @@ export function DiaperView() {
   // Entry mode state
   const [entryMode, setEntryMode] = useState<EntryMode>('quick');
   const [diaperSource, setDiaperSource] = useState<DiaperSource>('home');
-  const [manualDate, setManualDate] = useState(new Date().toISOString().split('T')[0]);
+  const [manualDate, setManualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [manualTime, setManualTime] = useState(format(new Date(), 'HH:mm'));
 
   // Edit mode state
@@ -108,7 +108,7 @@ export function DiaperView() {
       id: change.id,
       babyId: selectedBaby.id,
       userId: user.uid,
-      date: change.timestamp.split('T')[0],
+      date: format(parseISO(change.timestamp), 'yyyy-MM-dd'),
       type: change.type,
       timestamp: change.timestamp,
       notes: change.notes,
@@ -261,7 +261,7 @@ export function DiaperView() {
       setBabyMood(null);
       setShowDetails(false);
       setDiaperSource('home');
-      setManualDate(new Date().toISOString().split('T')[0]);
+      setManualDate(format(new Date(), 'yyyy-MM-dd'));
       setManualTime(format(new Date(), 'HH:mm'));
 
       toast.success(t('diaperScreen.logged', { type: getDiaperTypeLabel(selectedType) }));
@@ -293,7 +293,7 @@ export function DiaperView() {
     setSelectedType(editType);
     setNotes(change.notes || '');
     setBabyMood(change.babyMood);
-    setManualDate(change.timestamp.split('T')[0]);
+    setManualDate(format(parseISO(change.timestamp), 'yyyy-MM-dd'));
     setManualTime(format(parseISO(change.timestamp), 'HH:mm'));
     // Auto-expand details if there's existing mood or notes
     setShowDetails(!!(change.babyMood || change.notes));
@@ -321,7 +321,7 @@ export function DiaperView() {
     updateDiaperChangeOptimistically(editingChange.id, {
       type: selectedType,
       timestamp: timestamp.toISOString(),
-      date: timestamp.toISOString().split('T')[0],
+      date: format(timestamp, 'yyyy-MM-dd'),
       notes: notes || null,
       babyMood,
     });
@@ -342,7 +342,7 @@ export function DiaperView() {
       setNotes('');
       setBabyMood(null);
       setShowDetails(false);
-      setManualDate(new Date().toISOString().split('T')[0]);
+      setManualDate(format(new Date(), 'yyyy-MM-dd'));
       setManualTime(format(new Date(), 'HH:mm'));
 
       toast.success(t('diaperScreen.updated'));
@@ -362,7 +362,7 @@ export function DiaperView() {
     setBabyMood(null);
     setShowDetails(false);
     setDiaperSource('home');
-    setManualDate(new Date().toISOString().split('T')[0]);
+    setManualDate(format(new Date(), 'yyyy-MM-dd'));
     setManualTime(format(new Date(), 'HH:mm'));
   };
 

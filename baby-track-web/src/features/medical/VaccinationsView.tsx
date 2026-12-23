@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Header } from '@/components/layout/Header';
@@ -58,7 +59,7 @@ export function VaccinationsView() {
   };
 
   const handleMarkAdministered = async (vaccination: Vaccination) => {
-    const date = new Date().toISOString().split('T')[0];
+    const date = format(new Date(), 'yyyy-MM-dd');
     try {
       await markVaccinationAdministered(vaccination.id, date);
     } catch (error) {

@@ -99,7 +99,8 @@ export function Timer({
     // Differentiate between fresh start and resume from pause
     if (externalIsPaused || seconds > 0) {
       // Resuming from pause
-      onResume?.() ?? onStart?.();
+      if (onResume) onResume();
+      else if (externalIsPaused) onStart?.();
     } else {
       // Fresh start
       onStart?.();
@@ -160,6 +161,8 @@ export function Timer({
           {!isRunning ? (
             <button
               onClick={handleStart}
+              aria-label={t('timer.start')}
+              title={t('timer.start')}
               className="w-16 h-16 rounded-full flex items-center justify-center shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105 active:scale-95"
               style={{
                 background: `linear-gradient(135deg, ${themeColor} 0%, ${themeColor}cc 100%)`,
@@ -170,6 +173,8 @@ export function Timer({
           ) : (
             <button
               onClick={handlePause}
+              aria-label={t('timer.pause')}
+              title={t('timer.pause')}
               className="w-16 h-16 rounded-full flex items-center justify-center border-2 bg-white shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105 active:scale-95"
               style={{ borderColor: themeColor }}
             >
@@ -181,6 +186,8 @@ export function Timer({
             <>
               <button
                 onClick={handleStop}
+                aria-label={t('timer.stop')}
+                title={t('timer.stop')}
                 className="w-14 h-14 rounded-full flex items-center justify-center bg-gradient-to-br from-green-500 to-green-600 shadow-md hover:shadow-lg transition-all duration-200 hover:scale-105 active:scale-95"
               >
                 <Square className="w-5 h-5 text-white" />
@@ -188,6 +195,8 @@ export function Timer({
 
               <button
                 onClick={handleReset}
+                aria-label={t('timer.reset')}
+                title={t('timer.reset')}
                 className="w-14 h-14 rounded-full flex items-center justify-center bg-gray-100 hover:bg-gray-200 transition-all duration-200 hover:scale-105 active:scale-95"
               >
                 <RotateCcw className="w-5 h-5 text-gray-600" />

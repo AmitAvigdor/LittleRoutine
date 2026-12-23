@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Header } from '@/components/layout/Header';
@@ -63,7 +64,7 @@ export function MilestonesView() {
   };
 
   const handleMarkAchieved = async (milestone: Milestone) => {
-    const date = new Date().toISOString().split('T')[0];
+    const date = format(new Date(), 'yyyy-MM-dd');
     try {
       await markMilestoneAchieved(milestone.id, date);
     } catch (error) {

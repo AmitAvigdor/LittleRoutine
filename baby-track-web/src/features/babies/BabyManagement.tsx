@@ -13,7 +13,7 @@ import { toast } from '@/stores/toastStore';
 import { Plus, Edit, Check, UserPlus, Users } from 'lucide-react';
 
 export function BabyManagement() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { babies, selectedBaby, setSelectedBabyId } = useAppStore();
@@ -72,7 +72,7 @@ export function BabyManagement() {
           babies.map((baby) => {
             const color = BABY_COLOR_CONFIG[baby.color]?.hex || '#9c27b0';
             const isSelected = baby.id === selectedBaby?.id;
-            const age = baby.birthDate ? calculateBabyAge(baby.birthDate) : null;
+            const age = baby.birthDate ? calculateBabyAge(baby.birthDate, i18n.language) : null;
             const isShared = baby.userId !== user?.uid;
 
             return (

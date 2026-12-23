@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n';
 import type { TFunction } from 'i18next';
 import { format, parseISO, differenceInMinutes, isToday as isTodayFns } from 'date-fns';
 import { Header, NoBabiesHeader } from '@/components/layout/Header';
@@ -742,7 +743,7 @@ export function DashboardView() {
         id: s.id,
         type: 'sleep',
         title: t('activity.sleeping'),
-        subtitle: `${s.type === 'night' ? t('activity.night') : t('activity.nap')} · ${formatSleepStartedAt(nightGroup?.startTime ?? s.startTime)}`,
+        subtitle: `${s.type === 'night' ? t('activity.night') : t('activity.nap')} · ${formatSleepStartedAt(nightGroup?.startTime ?? s.startTime, i18n.language)}`,
         startTime: s.startTime,
         elapsedOffsetSeconds: nightGroup?.completedDuration ?? 0,
         icon: <Moon className="w-6 h-6 text-white" />,
@@ -790,8 +791,8 @@ export function DashboardView() {
   );
 
   const lastFeeding = useMemo(
-    () => getLatestFeedingStatus(feedingSessions, bottleSessions, solidFoods),
-    [feedingSessions, bottleSessions, solidFoods]
+    () => getLatestFeedingStatus(feedingSessions, bottleSessions, solidFoods, i18n.language),
+    [feedingSessions, bottleSessions, solidFoods, t]
   );
 
   // Get last diaper change
@@ -822,7 +823,7 @@ export function DashboardView() {
         type: activeSleep.type,
         details: t('dashboard.sleepInProgress', {
           type: typeLabel,
-          time: formatSleepStartedAt(nightGroup?.startTime ?? activeSleep.startTime),
+          time: formatSleepStartedAt(nightGroup?.startTime ?? activeSleep.startTime, i18n.language),
         }),
       };
     }
@@ -877,7 +878,7 @@ export function DashboardView() {
     subtitle: lastFeeding?.details,
     urgencyColor: lastFeeding ? getUrgencyColor(lastFeeding.timestamp, 120, 180) : undefined,
     route: '/feed',
-  }), [lastFeeding, t]);
+  }), [lastFeeding, t, suggestionNowMs]);
 
   const sleepStatusCard = useMemo(() => ({
     title: sleepStatus?.isAsleep ? t('dashboard.sleeping') : t('dashboard.lastWokeUp'),
@@ -890,7 +891,7 @@ export function DashboardView() {
         ? getUrgencyColor(sleepStatus.timestamp, 120, 180)
         : undefined,
     route: '/sleep',
-  }), [sleepStatus, t]);
+  }), [sleepStatus, t, suggestionNowMs]);
 
   const diaperStatusCard = useMemo(() => ({
     title: t('dashboard.lastDiaper'),
@@ -900,7 +901,7 @@ export function DashboardView() {
     subtitle: lastDiaper?.details,
     urgencyColor: lastDiaper ? getUrgencyColor(lastDiaper.timestamp, 120, 180) : undefined,
     route: '/diaper',
-  }), [lastDiaper, t]);
+  }), [lastDiaper, t, suggestionNowMs]);
 
   const todaySummary = useMemo(() => ({
     feedings:
@@ -926,6 +927,7 @@ export function DashboardView() {
         hasActiveFeeding: feedingSessions.some((session) => session.isActive),
         hasActiveSleep: sleepSessions.some((session) => session.isActive),
         now: new Date(suggestionNowMs),
+        language: i18n.language,
       }),
     [
       feedingSessions,
@@ -934,6 +936,7 @@ export function DashboardView() {
       diaperChanges,
       settings?.feedingTypePreference,
       suggestionNowMs,
+      t,
     ]
   );
 
@@ -1212,7 +1215,7 @@ export function DashboardView() {
   }
 
   // Calculate baby's age
-  const babyAge = selectedBaby?.birthDate ? calculateBabyAge(selectedBaby.birthDate) : null;
+  const babyAge = selectedBaby?.birthDate ? calculateBabyAge(selectedBaby.birthDate, i18n.language) : null;
 
   // Count incomplete medicine todos
   const incompleteMedicineTodos = medicineTodos.filter(t => !t.isComplete);
@@ -1356,7 +1359,7 @@ export function DashboardView() {
             />
 
             {/* Sleep Status */}
-            <StatusCard
+            {!sleepStatus?.isAsleep && <StatusCard
               title={sleepStatusCard.title}
               Icon={sleepStatusCard.Icon}
               iconBg={sleepStatusCard.iconBg}
@@ -1364,7 +1367,7 @@ export function DashboardView() {
               subtitle={sleepStatusCard.subtitle}
               urgencyColor={sleepStatusCard.urgencyColor}
               onClick={() => navigate(sleepStatusCard.route)}
-            />
+            />}
 
             {/* Last Diaper */}
             <StatusCard

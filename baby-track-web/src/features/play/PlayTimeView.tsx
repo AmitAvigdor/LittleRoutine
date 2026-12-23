@@ -38,7 +38,7 @@ export function PlayTimeView() {
 
   // Manual entry state
   const [showManual, setShowManual] = useState(false);
-  const [manualDate, setManualDate] = useState(new Date().toISOString().split('T')[0]);
+  const [manualDate, setManualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [manualStartTime, setManualStartTime] = useState(format(new Date(), 'HH:mm'));
   const [manualEndTime, setManualEndTime] = useState(format(new Date(), 'HH:mm'));
 
@@ -107,7 +107,7 @@ export function PlayTimeView() {
         babyMood,
       });
 
-      setManualDate(new Date().toISOString().split('T')[0]);
+      setManualDate(format(new Date(), 'yyyy-MM-dd'));
       setManualStartTime(format(new Date(), 'HH:mm'));
       setManualEndTime(format(new Date(), 'HH:mm'));
       setNotes('');

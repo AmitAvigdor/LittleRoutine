@@ -33,6 +33,7 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
   const [selectedSide, setSelectedSide] = useState<BreastSide>('left');
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
+  const [stoppedAt, setStoppedAt] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [babyMood, setBabyMood] = useState<BabyMood | null>(null);
@@ -44,7 +45,7 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
 
   // Entry mode state
   const [entryMode, setEntryMode] = useState<EntryMode>('timer');
-  const [manualDate, setManualDate] = useState(new Date().toISOString().split('T')[0]);
+  const [manualDate, setManualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [manualTime, setManualTime] = useState(format(new Date(), 'HH:mm'));
   const [manualDuration, setManualDuration] = useState('');
 
@@ -333,6 +334,7 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
   const handleStop = useCallback((totalSeconds: number) => {
     setIsTimerRunning(false);
     setTimerSeconds(totalSeconds);
+    setStoppedAt(new Date().toISOString());
     setShowForm(true);
   }, []);
 
@@ -349,7 +351,7 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
     setMomMood(null);
     setEditedStartTime(null);
     // Reset manual entry fields
-    setManualDate(new Date().toISOString().split('T')[0]);
+    setManualDate(format(new Date(), 'yyyy-MM-dd'));
     setManualTime(format(new Date(), 'HH:mm'));
     setManualDuration('');
   }, []);
@@ -470,10 +472,11 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
           // Normal save - use endFeedingSession
           await endFeedingSession(
             sessionIdToSave,
-            new Date().toISOString(),
+            stoppedAt ?? new Date().toISOString(),
             notes || null,
             babyMood,
-            momMood
+            momMood,
+            timerSeconds
           );
         }
         handleReset();

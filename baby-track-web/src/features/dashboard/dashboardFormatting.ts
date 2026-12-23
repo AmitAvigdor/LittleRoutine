@@ -9,14 +9,16 @@ export interface LatestFeedingStatus {
   details: string;
 }
 
-export function formatSleepStartedAt(startTime: string): string {
+export function formatSleepStartedAt(startTime: string, language = 'en'): string {
+  if (language.startsWith('he')) return `התחיל ב־${format(parseISO(startTime), 'HH:mm')}`;
   return `Started at ${format(parseISO(startTime), 'h:mm a')}`;
 }
 
 export function getLatestFeedingStatus(
   feedingSessions: FeedingSession[],
   bottleSessions: BottleSession[],
-  solidFoods: SolidFood[]
+  solidFoods: SolidFood[],
+  language = 'en'
 ): LatestFeedingStatus | null {
   const feedings: LatestFeedingStatus[] = [];
 
@@ -26,7 +28,7 @@ export function getLatestFeedingStatus(
       feedings.push({
         timestamp: session.startTime,
         type: 'breast',
-        details: `Breastfeeding - ${BREAST_SIDE_CONFIG[session.breastSide].label}`,
+        details: language.startsWith('he') ? `הנקה · ${session.breastSide === 'left' ? 'שמאל' : 'ימין'}` : `Breastfeeding - ${BREAST_SIDE_CONFIG[session.breastSide].label}`,
       });
     });
 
@@ -34,7 +36,7 @@ export function getLatestFeedingStatus(
     feedings.push({
       timestamp: session.timestamp,
       type: 'bottle',
-      details: `Bottle - ${session.volume} ${session.volumeUnit}`,
+      details: language.startsWith('he') ? `בקבוק · ${session.volume} ${session.volumeUnit}` : `Bottle - ${session.volume} ${session.volumeUnit}`,
     });
   });
 
@@ -42,7 +44,7 @@ export function getLatestFeedingStatus(
     feedings.push({
       timestamp: getSolidFoodTimelineTimestamp(food),
       type: 'solid',
-      details: `Solids - ${food.foodName}`,
+      details: language.startsWith('he') ? `מוצקים · ${food.foodName}` : `Solids - ${food.foodName}`,
     });
   });
 

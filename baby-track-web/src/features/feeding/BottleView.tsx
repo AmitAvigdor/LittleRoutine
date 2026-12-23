@@ -45,7 +45,7 @@ export function BottleView({ baby }: BottleViewProps) {
 
   // Entry mode state
   const [entryMode, setEntryMode] = useState<EntryMode>('quick');
-  const [manualDate, setManualDate] = useState(new Date().toISOString().split('T')[0]);
+  const [manualDate, setManualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [manualTime, setManualTime] = useState(format(new Date(), 'HH:mm'));
   const [selectedMilkStashId, setSelectedMilkStashId] = useState<string | null>(null);
 
@@ -204,7 +204,7 @@ export function BottleView({ baby }: BottleViewProps) {
       setNotes('');
       setBabyMood(null);
       setShowForm(false);
-      setManualDate(new Date().toISOString().split('T')[0]);
+      setManualDate(format(new Date(), 'yyyy-MM-dd'));
       setManualTime(format(new Date(), 'HH:mm'));
       setSelectedMilkStashId(null);
 
@@ -222,7 +222,7 @@ export function BottleView({ baby }: BottleViewProps) {
     setNotes('');
     setBabyMood(null);
     setShowForm(false);
-    setManualDate(new Date().toISOString().split('T')[0]);
+    setManualDate(format(new Date(), 'yyyy-MM-dd'));
     setManualTime(format(new Date(), 'HH:mm'));
     setSelectedMilkStashId(null);
   };

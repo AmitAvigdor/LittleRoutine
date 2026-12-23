@@ -852,3 +852,14 @@ describe('buildSmartSuggestion', () => {
     expect(suggestion?.message).toContain('Next likely feed');
   });
 });
+
+it('localizes an active sleep suggestion to Hebrew', () => {
+  const suggestion = buildSmartSuggestion({
+    feedingSessions: [], bottleSessions: [], diaperChanges: [],
+    sleepSessions: [createSleepSession({ isActive: true, endTime: null })],
+    now: new Date('2026-03-24T12:15:00Z'),
+    language: 'he',
+  });
+  expect(suggestion?.title).toBe('ישן/ה עכשיו');
+  expect(suggestion?.detail).toContain('15 דק׳');
+});

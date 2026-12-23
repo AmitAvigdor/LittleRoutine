@@ -215,8 +215,8 @@ export function useStatsData(babyId: string | null): StatsDataResult {
       );
       combinedItemsRef.current[key] = mergeActivityItems(
         key,
-        liveItemsRef.current[key],
-        olderItemsRef.current[key]
+        olderItemsRef.current[key],
+        liveItemsRef.current[key]
       );
       hasMoreByKeyRef.current[key] = page.hasMore;
       cursorsRef.current[key] = page.nextCursor;
@@ -276,18 +276,19 @@ export function useStatsData(babyId: string | null): StatsDataResult {
 
         const previousLiveItems = liveItemsRef.current[key];
         if (loadedOlderPageRef.current[key]) {
-          olderItemsRef.current[key] = mergeActivityItems(
-            key,
-            olderItemsRef.current[key],
-            previousLiveItems
-          );
+          const previousIds = previousLiveItems.map(item => item.id).join(',');
+          const currentIds = value.map(item => item.id).join(',');
+          if (previousIds !== currentIds) {
+            olderItemsRef.current[key] = [];
+            loadedOlderPageRef.current[key] = false;
+          }
         }
 
         liveItemsRef.current[key] = value as ActivityItem[];
         combinedItemsRef.current[key] = mergeActivityItems(
           key,
-          liveItemsRef.current[key],
-          olderItemsRef.current[key]
+          olderItemsRef.current[key],
+          liveItemsRef.current[key]
         );
 
         if (!loadedOlderPageRef.current[key]) {

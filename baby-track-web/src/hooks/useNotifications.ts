@@ -1,3 +1,4 @@
+import { isToday, parseISO } from 'date-fns';
 import { useEffect, useRef, useCallback } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { shouldSuppressNotifications } from '@/types/settings';
@@ -39,7 +40,7 @@ export function useNotifications() {
   const bottleSessionsRef = useRef<BottleSession[]>([]);
   const diaperChangesRef = useRef<DiaperChange[]>([]);
   const medicinesRef = useRef<Medicine[]>([]);
-  const medicineLogsRef = useRef<MedicineLog[]>([]);
+  const medicineLogsRef = useRef<Record<string, MedicineLog[]>>({});
   const milkStashRef = useRef<MilkStash[]>([]);
 
   // Get most recent feeding time across all types
@@ -72,7 +73,7 @@ export function useNotifications() {
   }, []);
 
   // Check feeding reminder
-  const checkFeedingReminder = useCallback(() => {
+  const checkFeedingReminder = useCallback(async () => {
     if (!settings?.feedingReminderEnabled) return;
     if (!selectedBaby) return;
     if (getNotificationPermission() !== 'granted') return;
@@ -111,17 +112,17 @@ export function useNotifications() {
           ? `${hoursAgo}h ${minutesAgo}m`
           : `${minutesAgo}m`;
 
-      showNotification(`Time to feed ${selectedBaby.name}!`, {
+      const delivered = await showNotification(`Time to feed ${selectedBaby.name}!`, {
         body: `Last feeding was ${timeAgo} ago`,
         tag: 'feeding-reminder',
               });
 
-      setLastFeedingNotification(new Date().toISOString());
+      if (delivered) setLastFeedingNotification(new Date().toISOString());
     }
   }, [settings, selectedBaby, getMostRecentFeedingTime]);
 
   // Check diaper reminder
-  const checkDiaperReminder = useCallback(() => {
+  const checkDiaperReminder = useCallback(async () => {
     if (!settings?.diaperReminderEnabled) return;
     if (!selectedBaby) return;
     if (getNotificationPermission() !== 'granted') return;
@@ -160,17 +161,17 @@ export function useNotifications() {
           ? `${hoursAgo}h ${minutesAgo}m`
           : `${minutesAgo}m`;
 
-      showNotification(`Time to check ${selectedBaby.name}'s diaper!`, {
+      const delivered = await showNotification(`Time to check ${selectedBaby.name}'s diaper!`, {
         body: `Last change was ${timeAgo} ago`,
         tag: 'diaper-reminder',
               });
 
-      setLastDiaperNotification(new Date().toISOString());
+      if (delivered) setLastDiaperNotification(new Date().toISOString());
     }
   }, [settings, selectedBaby, getMostRecentDiaperTime]);
 
   // Check medicine reminders
-  const checkMedicineReminders = useCallback(() => {
+  const checkMedicineReminders = useCallback(async () => {
     if (!settings?.medicineReminderEnabled) return;
     if (!selectedBaby) return;
     if (getNotificationPermission() !== 'granted') return;
@@ -180,85 +181,44 @@ export function useNotifications() {
     const notifiedToday = getMedicineNotifiedToday();
 
     for (const medicine of activeMedicines) {
-      // Skip if already notified today
-      if (notifiedToday.has(medicine.id)) continue;
-
-      // One-time and as-needed medicines are logged manually.
       if (medicine.frequency === 'oneTime' || medicine.frequency === 'asNeeded') continue;
+      const logs = medicineLogsRef.current[medicine.id];
+      if (!logs) continue;
 
-      // Get last dose for this medicine
-      const medicineLogsForThis = medicineLogsRef.current.filter(
-        (log) => log.medicineId === medicine.id
-      );
-
-      // Calculate if medicine is due
-      let isDue = false;
-      let minutesUntilDue = Infinity;
-
+      const now = new Date();
+      const leadMs = settings.medicineReminderMinutesBefore * 60_000;
+      let reminderKey: string;
+      let due = false;
       if (medicine.frequency === 'everyHours' && medicine.hoursInterval) {
-        // For "every X hours" medicines
-        if (medicineLogsForThis.length === 0) {
-          // Never given, consider it due
-          isDue = true;
-        } else {
-          const lastDose = medicineLogsForThis.sort(
-            (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-          )[0];
-          const hoursSinceLastDose =
-            (Date.now() - new Date(lastDose.timestamp).getTime()) / (1000 * 60 * 60);
-          const hoursUntilDue = medicine.hoursInterval - hoursSinceLastDose;
-          minutesUntilDue = hoursUntilDue * 60;
-
-          if (minutesUntilDue <= settings.medicineReminderMinutesBefore) {
-            isDue = true;
-          }
-        }
+        const lastDose = logs.reduce((latest, log) => Math.max(latest, Date.parse(log.timestamp)), 0);
+        reminderKey = lastDose ? `${medicine.id}:${lastDose}` : `${medicine.id}:first`;
+        due = !lastDose || now.getTime() >= lastDose + medicine.hoursInterval * 3_600_000 - leadMs;
       } else {
-        // For frequency-based medicines (once, twice, thrice, fourTimes daily)
-        const today = new Date().toISOString().split('T')[0];
-        const todayLogs = medicineLogsForThis.filter(
-          (log) => log.timestamp.split('T')[0] === today
-        );
-
-        const requiredDoses: Record<string, number> = {
-          once: 1,
-          twice: 2,
-          thrice: 3,
-          fourTimes: 4,
+        const doseCounts: Record<string, number> = {
+          onceDaily: 1, twiceDaily: 2, threeTimesDaily: 3, fourTimesDaily: 4,
         };
-
-        const required = requiredDoses[medicine.frequency] || 0;
-        const given = todayLogs.length;
-
-        // If doses are still needed today and it's past a reasonable time
-        if (given < required) {
-          const currentHour = new Date().getHours();
-          // Simple heuristic: spread doses across waking hours (8am-10pm)
-          const doseHours = [8, 12, 16, 20].slice(0, required);
-          const nextDoseHour = doseHours.find((h) => h > currentHour - 1);
-
-          if (nextDoseHour !== undefined) {
-            const minutesUntilNextDose = (nextDoseHour - currentHour) * 60 - new Date().getMinutes();
-            if (minutesUntilNextDose <= settings.medicineReminderMinutesBefore && minutesUntilNextDose >= 0) {
-              isDue = true;
-            }
-          }
-        }
+        const required = doseCounts[medicine.frequency] || 0;
+        const given = logs.filter(log => isToday(parseISO(log.timestamp))).length;
+        const doseHour = [8, 12, 16, 20][given];
+        if (given >= required || doseHour === undefined) continue;
+        const target = new Date(now);
+        target.setHours(doseHour, 0, 0, 0);
+        reminderKey = `${medicine.id}:${target.getTime()}`;
+        due = now.getTime() >= target.getTime() - leadMs;
       }
 
-      if (isDue) {
-        showNotification(`Time for ${medicine.name}`, {
-          body: medicine.dosage ? `Dosage: ${medicine.dosage}` : `Give ${medicine.name} to ${selectedBaby.name}`,
-          tag: `medicine-${medicine.id}`,
-                  });
-
-        markMedicineNotified(medicine.id);
+      if (due && !notifiedToday.has(reminderKey)) {
+        const notification = await showNotification(`Time for ${medicine.name}`, {
+          body: `Check the medication schedule for ${selectedBaby.name}`,
+          tag: reminderKey,
+        });
+        if (notification) markMedicineNotified(reminderKey);
       }
     }
   }, [settings, selectedBaby]);
 
   // Check milk expiry reminder (for milk "on the go" / at room temperature)
-  const checkMilkExpiryReminder = useCallback(() => {
+  const checkMilkExpiryReminder = useCallback(async () => {
     if (getNotificationPermission() !== 'granted') return;
     if (settings && shouldSuppressNotifications(settings)) return;
 
@@ -273,20 +233,20 @@ export function useNotifications() {
 
       // Notify when 30 minutes or less remaining
       if (minutesRemaining <= 30 && minutesRemaining > 0) {
-        showNotification('Milk expiring soon!', {
+        const delivered = await showNotification('Milk expiring soon!', {
           body: `Your milk on the go expires in ${minutesRemaining} minutes. Use it or store it!`,
           tag: `milk-expiry-${milk.id}`,
         });
-        markMilkExpiryNotified(milk.id);
+        if (delivered) markMilkExpiryNotified(milk.id);
       }
 
       // Notify when expired
       if (minutesRemaining <= 0) {
-        showNotification('Milk has expired!', {
+        const delivered = await showNotification('Milk has expired!', {
           body: 'Your milk on the go has been at room temperature for over 4 hours and should be discarded.',
           tag: `milk-expiry-${milk.id}`,
         });
-        markMilkExpiryNotified(milk.id);
+        if (delivered) markMilkExpiryNotified(milk.id);
       }
     }
   }, [settings]);
@@ -295,6 +255,10 @@ export function useNotifications() {
   useEffect(() => {
     if (!selectedBaby) return;
 
+    feedingSessionsRef.current = [];
+    bottleSessionsRef.current = [];
+    diaperChangesRef.current = [];
+    milkStashRef.current = [];
     const unsubscribers: (() => void)[] = [];
     if (userId) {
       migrateMilkStashToBaby(userId, selectedBaby.id).catch((error) => {
@@ -323,19 +287,30 @@ export function useNotifications() {
       })
     );
 
-    // Subscribe to medicines
+    const medicineUnsubscribers = new Map<string, () => void>();
+    medicineLogsRef.current = {};
+    medicinesRef.current = [];
     unsubscribers.push(
       subscribeToMedicines(selectedBaby.id, (medicines) => {
         medicinesRef.current = medicines;
+        const ids = new Set(medicines.filter(m => m.isActive).map(m => m.id));
+        medicineUnsubscribers.forEach((unsubscribe, id) => {
+          if (!ids.has(id)) {
+            unsubscribe();
+            medicineUnsubscribers.delete(id);
+            delete medicineLogsRef.current[id];
+          }
+        });
+        ids.forEach(id => {
+          if (!medicineUnsubscribers.has(id)) {
+            medicineUnsubscribers.set(id, subscribeToMedicineLogs(id, logs => {
+              medicineLogsRef.current[id] = logs;
+            }));
+          }
+        });
       })
     );
-
-    // Subscribe to medicine logs
-    unsubscribers.push(
-      subscribeToMedicineLogs(selectedBaby.id, (logs) => {
-        medicineLogsRef.current = logs;
-      })
-    );
+    unsubscribers.push(() => medicineUnsubscribers.forEach(unsubscribe => unsubscribe()));
 
     // Subscribe to milk stash for the selected shared baby profile
     unsubscribers.push(

@@ -39,7 +39,7 @@ const FEATURE_LABEL_KEYS: Record<FeatureId, string> = {
 };
 
 export function MoreView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { selectedBaby, babies, settings, favoriteFeatureIds, toggleFavoriteFeature } = useAppStore();
   const { logout } = useAuth();
@@ -53,7 +53,7 @@ export function MoreView() {
     : '#9c27b0';
 
   const babyAge = selectedBaby?.birthDate
-    ? calculateBabyAge(selectedBaby.birthDate)
+    ? calculateBabyAge(selectedBaby.birthDate, i18n.language)
     : null;
 
   const features = getFeatureShortcuts(settings?.feedingTypePreference).map((feature) =>

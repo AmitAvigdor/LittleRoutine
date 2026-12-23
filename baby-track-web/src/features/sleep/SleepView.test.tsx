@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { createMockSleepSession, mockBaby, mockSettings, mockUser } from '@/test/mocks';
 import type { SleepSession } from '@/types';
@@ -38,6 +38,7 @@ vi.mock('@/stores/appStore', () => ({
 
 // Import after mocking
 import { SleepView } from './SleepView';
+import { endSleepSession } from '@/lib/firestore';
 
 const renderSleepView = () => {
   return render(
@@ -137,6 +138,21 @@ describe('SleepView', () => {
 
       // Component should not crash and should still be functional
       expect(screen.getByText('Sleep')).toBeInTheDocument();
+    });
+
+    it('saves the stop time and measured duration even when saving later', async () => {
+      vi.setSystemTime(new Date('2026-12-23T10:00:00Z'));
+      mockSessions = [createMockSleepSession({
+        id: 'stop-test',
+        isActive: true,
+        startTime: '2026-12-23T09:59:00Z',
+        endTime: null,
+      })];
+      renderSleepView();
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+      act(() => vi.advanceTimersByTime(120_000));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+      expect(endSleepSession).toHaveBeenCalledWith('stop-test', '2026-12-23T10:00:00.000Z', null, null, 60);
     });
 
     it('handles multiple active sessions gracefully', () => {

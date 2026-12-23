@@ -34,7 +34,7 @@ export function getBabyAccessUserIds(baby: Pick<Baby, 'userId' | 'sharedWith'>):
 }
 
 // Helper to calculate baby's age
-export function calculateBabyAge(birthDate: string | null): { months: number; weeks: number; days: number; totalDays: number; text: string } | null {
+export function calculateBabyAge(birthDate: string | null, language = 'en'): { months: number; weeks: number; days: number; totalDays: number; text: string } | null {
   if (!birthDate) return null;
 
   const birth = new Date(birthDate);
@@ -74,6 +74,14 @@ export function calculateBabyAge(birthDate: string | null): { months: number; we
     const years = Math.floor(months / 12);
     const remainingMonths = months % 12;
     text = `${years} year${years !== 1 ? 's' : ''}${remainingMonths > 0 ? `, ${remainingMonths} month${remainingMonths !== 1 ? 's' : ''}` : ''} old`;
+  }
+
+  if (language.startsWith('he')) {
+    const unit = (value: number, singular: string, plural: string) => value === 1 ? singular : `${value} ${plural}`;
+    if (totalDays < 7) text = unit(totalDays, 'יום אחד', 'ימים');
+    else if (weeks < 12) text = unit(weeks, 'שבוע אחד', 'שבועות') + (remainingDays ? ' ו' + unit(remainingDays, 'יום אחד', 'ימים') : '');
+    else if (months < 24) text = unit(months, 'חודש אחד', 'חודשים');
+    else text = unit(Math.floor(months / 12), 'שנה אחת', 'שנים') + (months % 12 ? ' ו' + unit(months % 12, 'חודש אחד', 'חודשים') : '');
   }
 
   return { months, weeks, days: remainingDays, totalDays, text };

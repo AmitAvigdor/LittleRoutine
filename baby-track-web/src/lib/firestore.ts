@@ -610,7 +610,8 @@ export async function endFeedingSession(
   endTime: string,
   notes?: string | null,
   babyMood?: BabyMood | null,
-  momMood?: MomMood | null
+  momMood?: MomMood | null,
+  measuredDuration?: number
 ): Promise<void> {
   markPendingWrite();
   const docSnap = await getDoc(doc(db, 'feedingSessions', sessionId));
@@ -622,7 +623,7 @@ export async function endFeedingSession(
   const startTime = new Date(session.startTime);
   const end = new Date(endTime);
   const totalPausedDuration = session.totalPausedDuration || 0;
-  const duration = Math.max(0, Math.floor((end.getTime() - startTime.getTime()) / 1000) - totalPausedDuration);
+  const duration = measuredDuration ?? Math.max(0, Math.floor((end.getTime() - startTime.getTime()) / 1000) - totalPausedDuration);
 
   await updateDoc(doc(db, 'feedingSessions', sessionId), {
     endTime,
@@ -751,7 +752,8 @@ export async function endPumpSession(
   volume: number,
   volumeUnit: 'oz' | 'ml',
   notes?: string | null,
-  momMood?: MomMood | null
+  momMood?: MomMood | null,
+  measuredDuration?: number
 ): Promise<void> {
   const docSnap = await getDoc(doc(db, 'pumpSessions', sessionId));
   if (!docSnap.exists()) {
@@ -762,7 +764,7 @@ export async function endPumpSession(
   const startTime = new Date(session.startTime);
   const end = new Date(endTime);
   const totalPausedDuration = session.totalPausedDuration || 0;
-  const duration = Math.max(0, Math.floor((end.getTime() - startTime.getTime()) / 1000) - totalPausedDuration);
+  const duration = measuredDuration ?? Math.max(0, Math.floor((end.getTime() - startTime.getTime()) / 1000) - totalPausedDuration);
 
   await updateDoc(doc(db, 'pumpSessions', sessionId), {
     endTime,
@@ -1160,7 +1162,8 @@ export async function endSleepSession(
   sessionId: string,
   endTime: string,
   notes?: string | null,
-  babyMood?: BabyMood | null
+  babyMood?: BabyMood | null,
+  measuredDuration?: number
 ): Promise<void> {
   const docSnap = await getDoc(doc(db, 'sleepSessions', sessionId));
   if (!docSnap.exists()) {
@@ -1170,7 +1173,7 @@ export async function endSleepSession(
   const session = convertTimestamps(docSnap.data());
   const startTime = new Date(session.startTime);
   const end = new Date(endTime);
-  const duration = Math.max(0, Math.floor((end.getTime() - startTime.getTime()) / 1000));
+  const duration = measuredDuration ?? Math.max(0, Math.floor((end.getTime() - startTime.getTime()) / 1000));
 
   await updateDoc(doc(db, 'sleepSessions', sessionId), {
     endTime,
