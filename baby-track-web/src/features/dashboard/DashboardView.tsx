@@ -1,9 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n';
 import type { TFunction } from 'i18next';
-import { format, parseISO, differenceInMinutes, isToday as isTodayFns } from 'date-fns';
+import { format, parseISO, differenceInMinutes, isSameDay } from 'date-fns';
 import { Header, NoBabiesHeader } from '@/components/layout/Header';
 import { useAppStore } from '@/stores/appStore';
 import { useHomeStore } from '@/stores/homeStore';
@@ -13,8 +12,11 @@ import {
   getRoomTempExpirationMinutes,
 } from '@/types';
 import { MedicationFrequency } from '@/types/enums';
-import { resolveFavoriteFeatures } from '@/features/featureCatalog';
-import type { FeatureId } from '@/features/featureCatalog';
+import { Shortcuts } from '@/features/Shortcuts';
+import { HomePreferences } from './HomePreferences';
+import { BearAvatar, NurseryArt } from './NurseryArt';
+import { QuickLog } from './QuickLog';
+import { SleepActions } from './SleepActions';
 import {
   createSleepSession,
   startFeedingSession,
@@ -35,14 +37,12 @@ import {
   Briefcase,
   Apple,
   LoaderCircle,
-  Pencil,
+  ArrowRight,
   Undo2,
-  Zap,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import {
   buildSmartSuggestion,
-  type SmartSuggestion,
   type SmartSuggestionActionKind,
 } from './smartSuggestions';
 import { formatSleepStartedAt, getLatestFeedingStatus } from './dashboardFormatting';
@@ -50,7 +50,7 @@ import { findNightSleepGroup, groupNightSleepSessions } from '@/features/sleep/s
 import { getSolidFoodTimelineTimestamp } from '@/features/nutrition/solidFoodUtils';
 import { EditSessionModal } from '@/components/ui/EditSessionModal';
 import {
-  getLatestEditableActivity,
+  getRecentActivities,
   type DashboardRecentActivity,
 } from './recentActivity';
 import {
@@ -60,25 +60,6 @@ import {
 import { UndoActivityDialog } from './UndoActivityDialog';
 
 type DashboardIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>;
-
-const FEATURE_LABEL_KEYS: Record<FeatureId, string> = {
-  feed: 'features.feed',
-  pump: 'features.pump',
-  sleep: 'features.sleep',
-  diaper: 'features.diaper',
-  bag: 'features.bag',
-  'milk-stash': 'features.milkStash',
-  stats: 'features.stats',
-  play: 'features.play',
-  walks: 'features.walks',
-  growth: 'features.growth',
-  'solid-foods': 'features.solidFoods',
-  vaccinations: 'features.vaccinations',
-  medicine: 'features.medicine',
-  teething: 'features.teething',
-  pediatrician: 'features.pediatrician',
-  milestones: 'features.milestones',
-};
 
 // Format remaining time for countdown timers (e.g., "3:45:00" for 3h 45m remaining)
 function formatRemainingTime(minutesRemaining: number): string {
@@ -163,9 +144,9 @@ function getSleepWakeTime(session: { startTime: string; duration: number }): str
   return new Date(parseISO(session.startTime).getTime() + session.duration * 1000).toISOString();
 }
 
-function formatMedicineLastGiven(timestamp: string | null, t: TFunction): string {
+function formatMedicineLastGiven(timestamp: string | null, t: TFunction, language: string): string {
   if (!timestamp) return t('dashboard.never');
-  return format(parseISO(timestamp), 'MMM d, yyyy HH:mm');
+  return parseISO(timestamp).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 // Get max doses per day based on frequency
@@ -204,14 +185,14 @@ const StatusCard = memo(function StatusCard({ title, Icon, iconBg, timeSince, su
 
   return (
     <button
-      className="w-full flex items-center gap-4 p-4 bg-white rounded-2xl shadow-sm hover:shadow-md transition-all active:scale-[0.98] border border-gray-100"
+      className="routine-panel routine-row py-3"
       onClick={onClick}
     >
       <div
-        className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm"
-        style={{ backgroundColor: iconBg }}
+        className="routine-icon"
+        style={{ color: iconBg }}
       >
-        <Icon className="w-5 h-5 text-white" />
+        <Icon className="w-5 h-5" />
       </div>
       <div className="flex-1 min-w-0 text-left">
         <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{title}</p>
@@ -224,33 +205,7 @@ const StatusCard = memo(function StatusCard({ title, Icon, iconBg, timeSince, su
         )}
         {subtitle && timeSince && <p className="text-xs text-gray-500 truncate mt-0.5">{subtitle}</p>}
       </div>
-      <ChevronRight className="w-5 h-5 text-gray-300 flex-shrink-0" />
-    </button>
-  );
-});
-
-interface QuickActionProps {
-  label: string;
-  Icon: DashboardIcon;
-  color: string;
-  onClick: () => void;
-}
-
-const QuickAction = memo(function QuickAction({ label, Icon, color, onClick }: QuickActionProps) {
-  return (
-    <button
-      onClick={onClick}
-      className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-white shadow-sm border border-gray-100 hover:shadow-lg transition-all hover:scale-105 active:scale-95"
-    >
-      <div
-        className="w-11 h-11 rounded-xl flex items-center justify-center shadow-sm"
-        style={{
-          background: `linear-gradient(135deg, ${color} 0%, ${color}cc 100%)`,
-        }}
-      >
-        <Icon className="w-5 h-5 text-white" />
-      </div>
-      <span className="text-[11px] font-semibold text-gray-700">{label}</span>
+      <ChevronRight className="w-5 h-5 text-gray-300 flex-shrink-0 rtl:rotate-180" />
     </button>
   );
 });
@@ -405,7 +360,9 @@ function buildTimerPresentation(timer: ActiveTimerInfo, nowMs: number, t: TFunct
   };
 }
 
-const LiveTimerCard = memo(function LiveTimerCard({ timer, onClick }: { timer: ActiveTimerInfo; onClick: () => void }) {
+const LiveTimerCard = memo(function LiveTimerCard({ timer, onClick, featured = false }: {
+  timer: ActiveTimerInfo; onClick: () => void; featured?: boolean;
+}) {
   const { t } = useTranslation();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const presentation = useMemo(() => buildTimerPresentation(timer, nowMs, t), [timer, nowMs, t]);
@@ -422,6 +379,15 @@ const LiveTimerCard = memo(function LiveTimerCard({ timer, onClick }: { timer: A
     return () => window.clearInterval(interval);
   }, [timer.isCountdown, timer.isPaused]);
 
+  if (featured) {
+    return (
+      <button className="hero-timer" onClick={onClick} aria-label={t('routine.viewTimer')}>
+        <span className={clsx('watch', presentation.elapsedTime.length > 5 && 'long')} dir="ltr">{presentation.elapsedTime}</span>
+        <span className="since">{timer.isPaused ? t('dashboard.paused') : presentation.subtitle}</span>
+      </button>
+    );
+  }
+
   return (
     <ActiveTimerCard
       icon={timer.icon}
@@ -436,56 +402,6 @@ const LiveTimerCard = memo(function LiveTimerCard({ timer, onClick }: { timer: A
     />
   );
 });
-
-function getSmartSuggestionIcon(kind: SmartSuggestion['kind']) {
-  switch (kind) {
-    case 'feeding':
-      return <Milk className="w-5 h-5 text-white" />;
-    case 'sleep':
-      return <Moon className="w-5 h-5 text-white" />;
-    case 'diaper':
-      return <Leaf className="w-5 h-5 text-white" />;
-    case 'learning':
-    default:
-      return <Sun className="w-5 h-5 text-white" />;
-  }
-}
-
-function getSmartSuggestionStyles(kind: SmartSuggestion['kind'], isOverdue: boolean) {
-  if (kind === 'feeding') {
-    return {
-      card: isOverdue ? 'from-rose-50 via-white to-pink-50 border-rose-200' : 'from-pink-50 via-white to-rose-50 border-pink-100',
-      iconBg: isOverdue ? '#e11d48' : '#ec4899',
-      badge: isOverdue ? 'bg-rose-100 text-rose-700' : 'bg-pink-100 text-pink-700',
-      button: 'bg-pink-600 hover:bg-pink-700',
-    };
-  }
-
-  if (kind === 'sleep') {
-    return {
-      card: isOverdue ? 'from-indigo-50 via-white to-sky-50 border-indigo-200' : 'from-sky-50 via-white to-indigo-50 border-sky-100',
-      iconBg: isOverdue ? '#4f46e5' : '#3b82f6',
-      badge: isOverdue ? 'bg-indigo-100 text-indigo-700' : 'bg-sky-100 text-sky-700',
-      button: 'bg-indigo-600 hover:bg-indigo-700',
-    };
-  }
-
-  if (kind === 'diaper') {
-    return {
-      card: isOverdue ? 'from-emerald-50 via-white to-lime-50 border-emerald-200' : 'from-green-50 via-white to-emerald-50 border-green-100',
-      iconBg: isOverdue ? '#059669' : '#22c55e',
-      badge: isOverdue ? 'bg-emerald-100 text-emerald-700' : 'bg-green-100 text-green-700',
-      button: 'bg-emerald-600 hover:bg-emerald-700',
-    };
-  }
-
-  return {
-    card: 'from-slate-50 via-white to-gray-50 border-slate-100',
-    iconBg: '#94a3b8',
-    badge: 'bg-slate-100 text-slate-700',
-    button: 'bg-slate-600 hover:bg-slate-700',
-  };
-}
 
 interface RecentActivityPresentation {
   label: string;
@@ -503,145 +419,31 @@ function getRecentActivityPresentation(
 
   switch (activity.sessionType) {
     case 'breastfeeding':
-      return { label: t('activity.breastfeeding'), timeSince, Icon: Baby, iconBg: '#e91e63' };
+      return { label: t('activity.breastfeeding'), timeSince, Icon: Baby, iconBg: 'var(--poppy)' };
     case 'pump':
-      return { label: t('activity.pumping'), timeSince, Icon: Droplets, iconBg: '#2196f3' };
+      return { label: t('activity.pumping'), timeSince, Icon: Droplets, iconBg: 'var(--blue)' };
     case 'bottle':
-      return { label: t('activity.bottle'), timeSince, Icon: Milk, iconBg: '#ec4899' };
+      return { label: t('activity.bottle'), timeSince, Icon: Milk, iconBg: 'var(--poppy)' };
     case 'sleep':
       return {
-        label: activity.session.type === 'night' ? t('activity.nightSleep') : t('activity.nap'),
+        label: activity.session.type === 'night' ? t('routine.night') : t('activity.nap'),
         timeSince,
         Icon: Moon,
-        iconBg: '#3f51b5',
+        iconBg: 'var(--purple)',
       };
     case 'diaper':
       return {
-        label: activity.session.type === 'wet' ? t('activity.wetDiaper') : t('activity.fullDiaper'),
+        label: t('diaperScreen.diaperTitle', { type: t(activity.session.type === 'wet' ? 'activity.wetDiaper' : 'activity.fullDiaper') }),
         timeSince,
         Icon: Leaf,
-        iconBg: '#4caf50',
+        iconBg: 'var(--mint)',
       };
   }
 }
 
-const SmartSuggestionCard = memo(function SmartSuggestionCard({
-  suggestion,
-  actionLabel,
-  actionBusy,
-  onAction,
-  recentActivity,
-  undoBusy,
-  onEditRecent,
-  onUndoRecent,
-}: {
-  suggestion: SmartSuggestion;
-  actionLabel: string | null;
-  actionBusy: boolean;
-  onAction?: () => void;
-  recentActivity: RecentActivityPresentation | null;
-  undoBusy: boolean;
-  onEditRecent?: () => void;
-  onUndoRecent?: () => void;
-}) {
-  const { t } = useTranslation();
-  const styles = getSmartSuggestionStyles(suggestion.kind, suggestion.isOverdue);
-  const RecentActivityIcon = recentActivity?.Icon;
-
-  return (
-    <div className={clsx('rounded-3xl border bg-gradient-to-br p-5 shadow-sm', styles.card)}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div
-            className={clsx('relative w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm flex-shrink-0', suggestion.isOverdue && 'animate-pulse')}
-            style={{ backgroundColor: styles.iconBg }}
-          >
-            {getSmartSuggestionIcon(suggestion.kind)}
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t('dashboard.smartSuggestion')}</span>
-              <span className={clsx('text-[11px] font-semibold px-2.5 py-1 rounded-full', styles.badge)}>
-                {suggestion.isOverdue ? t('dashboard.overdue') : suggestion.kind === 'learning' ? t('dashboard.learning') : t('dashboard.onDeck')}
-              </span>
-            </div>
-            <h3 className="text-xl font-bold text-gray-900 mt-2">{suggestion.title}</h3>
-            <p className="text-sm text-gray-700 mt-1">{suggestion.message}</p>
-            <p className="text-xs text-gray-500 mt-2 max-w-xl">{suggestion.detail}</p>
-          </div>
-        </div>
-        {suggestion.isOverdue && (
-          <span className="w-3 h-3 rounded-full bg-rose-400 ring-4 ring-rose-100 animate-pulse flex-shrink-0 mt-2" />
-        )}
-      </div>
-
-      {actionLabel && onAction && (
-        <div className="mt-4">
-          <button
-            onClick={onAction}
-            disabled={actionBusy}
-            className={clsx(
-              'flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-base font-bold text-white shadow-md transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
-              styles.button
-            )}
-          >
-            {actionBusy ? (
-              <LoaderCircle className="h-5 w-5 animate-spin" />
-            ) : (
-              <Zap className="h-5 w-5" />
-            )}
-            <span>{actionBusy ? t('common.working') : actionLabel}</span>
-          </button>
-        </div>
-      )}
-
-      {recentActivity && (
-        <div className="mt-4 flex items-center gap-3 border-t border-gray-200/70 pt-4">
-          <div
-            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl shadow-sm"
-            style={{ backgroundColor: recentActivity.iconBg }}
-          >
-            {RecentActivityIcon && <RecentActivityIcon className="h-4 w-4 text-white" />}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-gray-500">{t('dashboard.recentActivity')}</p>
-            <p className="truncate text-sm font-semibold text-gray-900">
-              {recentActivity.label} <span className="font-normal text-gray-500">· {recentActivity.timeSince}</span>
-            </p>
-          </div>
-          <div className="flex flex-shrink-0 items-center gap-2" dir="ltr">
-            <button
-              type="button"
-              onClick={onEditRecent}
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 shadow-sm transition-colors hover:bg-gray-50 active:scale-95"
-              aria-label={t('dashboard.quickEdit')}
-              title={t('dashboard.quickEdit')}
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onUndoRecent}
-              disabled={undoBusy}
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-600 shadow-sm transition-colors hover:bg-rose-50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label={t('dashboard.undoLast')}
-              title={t('dashboard.undoLast')}
-            >
-              {undoBusy ? (
-                <LoaderCircle className="h-4 w-4 animate-spin" />
-              ) : (
-                <Undo2 className="h-4 w-4" />
-              )}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-});
-
 export function DashboardView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.language;
   const { user } = useAuth();
   const navigate = useNavigate();
   const selectedBaby = useAppStore((state) => state.selectedBaby);
@@ -710,7 +512,7 @@ export function DashboardView() {
         totalPausedDuration: s.totalPausedDuration,
         icon: <Baby className="w-6 h-6 text-white" />,
         iconBg: '#e91e63',
-        route: '/feed',
+        route: '/feed?tab=breast',
       });
     });
 
@@ -743,7 +545,7 @@ export function DashboardView() {
         id: s.id,
         type: 'sleep',
         title: t('activity.sleeping'),
-        subtitle: `${s.type === 'night' ? t('activity.night') : t('activity.nap')} · ${formatSleepStartedAt(nightGroup?.startTime ?? s.startTime, i18n.language)}`,
+        subtitle: formatSleepStartedAt(nightGroup?.startTime ?? s.startTime, language),
         startTime: s.startTime,
         elapsedOffsetSeconds: nightGroup?.completedDuration ?? 0,
         icon: <Moon className="w-6 h-6 text-white" />,
@@ -771,28 +573,11 @@ export function DashboardView() {
     timers.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
 
     return timers;
-  }, [feedingSessions, pumpSessions, sleepSessions, milkStash, t]);
-
-  const { features: favoriteFeatures, usesDefault: usesDefaultFavorites } = useMemo(
-    () => resolveFavoriteFeatures(favoriteFeatureIds, settings?.feedingTypePreference),
-    [favoriteFeatureIds, settings?.feedingTypePreference]
-  );
-
-  const translatedFavoriteFeatures = useMemo(
-    () =>
-      favoriteFeatures.map((feature) => ({
-        ...feature,
-        label:
-          feature.id === 'feed' && settings?.feedingTypePreference === 'formula'
-            ? t('features.formulaFeed')
-            : t(FEATURE_LABEL_KEYS[feature.id]),
-      })),
-    [favoriteFeatures, settings?.feedingTypePreference, t]
-  );
+  }, [feedingSessions, pumpSessions, sleepSessions, milkStash, t, language]);
 
   const lastFeeding = useMemo(
-    () => getLatestFeedingStatus(feedingSessions, bottleSessions, solidFoods, i18n.language),
-    [feedingSessions, bottleSessions, solidFoods, t]
+    () => getLatestFeedingStatus(feedingSessions, bottleSessions, solidFoods, language),
+    [feedingSessions, bottleSessions, solidFoods, language]
   );
 
   // Get last diaper change
@@ -823,7 +608,7 @@ export function DashboardView() {
         type: activeSleep.type,
         details: t('dashboard.sleepInProgress', {
           type: typeLabel,
-          time: formatSleepStartedAt(nightGroup?.startTime ?? activeSleep.startTime, i18n.language),
+          time: formatSleepStartedAt(nightGroup?.startTime ?? activeSleep.startTime, language),
         }),
       };
     }
@@ -842,18 +627,18 @@ export function DashboardView() {
       timestamp: wakeTime,
       type: latest.type,
       details: t('dashboard.wokeAtFrom', {
-        time: format(parseISO(wakeTime), 'h:mm a'),
+        time: format(parseISO(wakeTime), language === 'he' ? 'HH:mm' : 'h:mm a'),
         type: typeLabel.toLowerCase(),
       }),
     };
-  }, [sleepSessions, t]);
+  }, [sleepSessions, t, language]);
 
   // Get medicine todo items
   const medicineTodos = useMemo(() => {
     const activeMeds = medicines.filter(m => m.isActive && m.frequency !== 'asNeeded');
     return activeMeds.map((medicine) => {
       const logs = medicineLogs[medicine.id] || [];
-      const todayLogs = logs.filter((log) => isTodayFns(parseISO(log.timestamp)));
+      const todayLogs = logs.filter((log) => isSameDay(parseISO(log.timestamp), suggestionNowMs));
       const maxDoses = getMaxDosesPerDay(medicine.frequency);
       const dosesGiven = todayLogs.length;
       const isComplete = maxDoses !== null ? dosesGiven >= maxDoses : false;
@@ -868,13 +653,13 @@ export function DashboardView() {
         lastGivenAt,
       };
     });
-  }, [medicines, medicineLogs]);
+  }, [medicines, medicineLogs, suggestionNowMs]);
 
   const feedingStatusCard = useMemo(() => ({
     title: t('dashboard.lastFeeding'),
     Icon: lastFeeding?.type === 'bottle' ? Milk : lastFeeding?.type === 'solid' ? Apple : Baby,
     iconBg: lastFeeding?.type === 'solid' ? '#4caf50' : '#e91e63',
-    timeSince: lastFeeding ? formatTimeSince(lastFeeding.timestamp, t) : null,
+    timeSince: lastFeeding ? formatTimeSince(lastFeeding.timestamp, t, new Date(suggestionNowMs)) : null,
     subtitle: lastFeeding?.details,
     urgencyColor: lastFeeding ? getUrgencyColor(lastFeeding.timestamp, 120, 180) : undefined,
     route: '/feed',
@@ -884,7 +669,7 @@ export function DashboardView() {
     title: sleepStatus?.isAsleep ? t('dashboard.sleeping') : t('dashboard.lastWokeUp'),
     Icon: sleepStatus?.isAsleep ? Moon : Sun,
     iconBg: sleepStatus?.isAsleep ? '#3f51b5' : '#ff9800',
-    timeSince: sleepStatus ? formatTimeSince(sleepStatus.timestamp, t) : null,
+    timeSince: sleepStatus ? formatTimeSince(sleepStatus.timestamp, t, new Date(suggestionNowMs)) : null,
     subtitle: sleepStatus?.details,
     urgencyColor:
       sleepStatus && !sleepStatus.isAsleep
@@ -897,24 +682,27 @@ export function DashboardView() {
     title: t('dashboard.lastDiaper'),
     Icon: Leaf,
     iconBg: '#4caf50',
-    timeSince: lastDiaper ? formatTimeSince(lastDiaper.timestamp, t) : null,
+    timeSince: lastDiaper ? formatTimeSince(lastDiaper.timestamp, t, new Date(suggestionNowMs)) : null,
     subtitle: lastDiaper?.details,
     urgencyColor: lastDiaper ? getUrgencyColor(lastDiaper.timestamp, 120, 180) : undefined,
     route: '/diaper',
   }), [lastDiaper, t, suggestionNowMs]);
 
-  const todaySummary = useMemo(() => ({
-    feedings:
-      feedingSessions.filter((s) => !s.isActive && isToday(s.startTime)).length +
-      bottleSessions.filter((s) => isToday(s.timestamp)).length +
-      solidFoods.filter((food) => isToday(getSolidFoodTimelineTimestamp(food))).length,
-    sleeps:
-      sleepSessions.filter((s) => !s.isActive && s.endTime && s.type === 'nap' && isToday(s.startTime)).length +
-      groupNightSleepSessions(sleepSessions).filter(
-        (group) => !group.isActive && group.endTime && isToday(group.endTime)
-      ).length,
-    diapers: diaperChanges.filter((c) => isToday(c.timestamp)).length,
-  }), [feedingSessions, bottleSessions, solidFoods, sleepSessions, diaperChanges]);
+  const todaySummary = useMemo(() => {
+    const isToday = (value: string) => isSameDay(parseISO(value), suggestionNowMs);
+    return {
+      feedings:
+        feedingSessions.filter((s) => !s.isActive && isToday(s.startTime)).length +
+        bottleSessions.filter((s) => isToday(s.timestamp)).length +
+        solidFoods.filter((food) => isToday(getSolidFoodTimelineTimestamp(food))).length,
+      sleeps:
+        sleepSessions.filter((s) => !s.isActive && s.endTime && s.type === 'nap' && isToday(s.startTime)).length +
+        groupNightSleepSessions(sleepSessions).filter(
+          (group) => !group.isActive && group.endTime && isToday(group.endTime)
+        ).length,
+      diapers: diaperChanges.filter((c) => isToday(c.timestamp)).length,
+    };
+  }, [feedingSessions, bottleSessions, solidFoods, sleepSessions, diaperChanges, suggestionNowMs]);
 
   const smartSuggestion = useMemo(
     () =>
@@ -927,7 +715,7 @@ export function DashboardView() {
         hasActiveFeeding: feedingSessions.some((session) => session.isActive),
         hasActiveSleep: sleepSessions.some((session) => session.isActive),
         now: new Date(suggestionNowMs),
-        language: i18n.language,
+        language,
       }),
     [
       feedingSessions,
@@ -936,13 +724,13 @@ export function DashboardView() {
       diaperChanges,
       settings?.feedingTypePreference,
       suggestionNowMs,
-      t,
+      language,
     ]
   );
 
-  const latestEditableActivity = useMemo(
+  const recentActivities = useMemo(
     () =>
-      getLatestEditableActivity({
+      getRecentActivities({
         feedingSessions,
         pumpSessions,
         bottleSessions,
@@ -950,14 +738,6 @@ export function DashboardView() {
         diaperChanges,
       }),
     [feedingSessions, pumpSessions, bottleSessions, sleepSessions, diaperChanges]
-  );
-
-  const recentActivityPresentation = useMemo(
-    () =>
-      latestEditableActivity
-        ? getRecentActivityPresentation(latestEditableActivity, t, new Date(suggestionNowMs))
-        : null,
-    [latestEditableActivity, suggestionNowMs, t]
   );
 
   const smartSuggestionActionLabel = useMemo(() => {
@@ -1193,11 +973,15 @@ export function DashboardView() {
     upsertRecentActivity,
   ]);
 
-  const primaryTimer = activeTimers[0] ?? null;
+  const primaryTimer = activeTimers.find(timer => timer.type !== 'milk');
+  const primarySleep = primaryTimer?.type === 'sleep'
+    ? sleepSessions.find(session => session.id === primaryTimer.id)
+    : undefined;
+  const latestEditableActivity = recentActivities[0];
   const primaryActionLabel = primaryTimer
     ? t('dashboard.continueActivity', { activity: primaryTimer.title })
     : smartSuggestionActionLabel ?? t('dashboard.openFeeding');
-  const primaryActionBusy = !primaryTimer && smartActionBusy === smartSuggestion?.actionKind;
+  const primaryActionBusy = !primaryTimer && smartActionBusy !== null;
   const handlePrimaryAction = useCallback(() => {
     if (primaryTimer) {
       navigate(primaryTimer.route);
@@ -1215,97 +999,108 @@ export function DashboardView() {
   }
 
   // Calculate baby's age
-  const babyAge = selectedBaby?.birthDate ? calculateBabyAge(selectedBaby.birthDate, i18n.language) : null;
+  const babyAge = selectedBaby?.birthDate ? calculateBabyAge(selectedBaby.birthDate, language) : null;
 
   // Count incomplete medicine todos
   const incompleteMedicineTodos = medicineTodos.filter(t => !t.isComplete);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-50 to-gray-100">
-      <Header title={t('nav.home')} subtitle={babyAge?.text} />
+    <div className="routine-home">
+      <NurseryArt />
+      <Header title={t('nav.home')} subtitle={babyAge?.text} homeAvatar={<BearAvatar />} rightAction={<HomePreferences />} />
 
-      <div className="px-4 py-4 space-y-5">
-        {/* Active Timers */}
-        {activeTimers.length > 0 && (
-          <div>
-            <div className="flex items-center gap-2 mb-3 px-1">
-              <span className="text-base">⏱️</span>
-              <h3 className="text-sm font-bold text-gray-700">{t('dashboard.activeTimers')}</h3>
-            </div>
-            <div className="space-y-2">
-              {activeTimers.map((timer) => {
-                return (
-                  <LiveTimerCard
-                    key={timer.id}
-                    timer={timer}
-                    onClick={() => navigate(timer.route)}
-                  />
-                );
-              })}
-            </div>
+      <div className="home-content">
+        <section className="routine-hero">
+          <svg className="hero-art" viewBox="0 0 208 172" aria-hidden>
+            <use href={primarySleep ? '#lr-nursery' : '#lr-awake'} width="208" height="172" />
+          </svg>
+          <div className="hero-status">
+            {primarySleep ? t(primarySleep.type === 'nap' ? 'routine.nap' : 'routine.night')
+              : primaryTimer?.title ?? t(smartSuggestion?.isOverdue ? 'dashboard.overdue' : 'routine.next')}
           </div>
-        )}
-
-        {smartSuggestion && (
-          <SmartSuggestionCard
-            suggestion={smartSuggestion}
-            actionLabel={primaryActionLabel}
-            actionBusy={primaryActionBusy}
-            onAction={handlePrimaryAction}
-            recentActivity={recentActivityPresentation}
-            undoBusy={undoBusyId !== null}
-            onEditRecent={
-              latestEditableActivity
-                ? () => setEditingActivity(latestEditableActivity)
-                : undefined
-            }
-            onUndoRecent={
-              latestEditableActivity
-                ? () => setUndoConfirmationActivity(latestEditableActivity)
-                : undefined
-            }
-          />
-        )}
-
-        {/* Favorites */}
-        <div>
-          <div className="flex items-center justify-between gap-3 mb-3 px-1">
-            <div className="flex items-center gap-2">
-              <span className="text-base">⭐</span>
-              <div>
-                <h3 className="text-sm font-bold text-gray-700">{t('dashboard.favorites')}</h3>
-                {usesDefaultFavorites && (
-                  <p className="text-xs text-gray-500 mt-0.5">{t('dashboard.showingDefaultShortcuts')}</p>
-                )}
-              </div>
+          {primaryTimer ? (
+            <LiveTimerCard key={primaryTimer.id} timer={primaryTimer} featured onClick={handlePrimaryAction} />
+          ) : (
+            <div className="hero-suggestion">
+              <h2>{smartSuggestion?.title ?? t('routine.awake')}</h2>
+              <p>{smartSuggestion?.message}</p>
             </div>
-            <button
-              onClick={() => navigate('/more')}
-              className="text-xs font-semibold text-primary-600 hover:text-primary-700"
-            >
-              {t('common.customize')}
+          )}
+          <div className="home-actions">
+            {primarySleep ? (
+              <SleepActions key={primarySleep.id} session={primarySleep} />
+            ) : (
+              <button className="home-primary" disabled={primaryActionBusy} onClick={handlePrimaryAction}>
+                {primaryActionBusy ? <LoaderCircle className="animate-spin" size={18} /> : null}
+                {primaryActionLabel}<ArrowRight size={18} className="rtl:rotate-180" />
+              </button>
+            )}
+          </div>
+          {!!smartSuggestion?.detail && (!primaryTimer || primarySleep) && (
+            <details className="hero-detail">
+              <summary>{primarySleep ? smartSuggestion.message : t('dashboard.smartSuggestion')}</summary>
+              {smartSuggestion.detail}
+            </details>
+          )}
+        </section>
+
+        {activeTimers.filter(timer => timer !== primaryTimer).map(timer => (
+          <LiveTimerCard key={timer.id} timer={timer} onClick={() => navigate(timer.route)} />
+        ))}
+
+        <QuickLog />
+
+        <section>
+          <div className="routine-heading">
+            <h2 className="routine-title">{t('routine.recent')}</h2>
+            <Link className="routine-link" to="/timeline">{t('routine.seeAll')}<ChevronRight size={15} className="rtl:rotate-180" /></Link>
+          </div>
+          <div className="routine-panel">
+            {recentActivities.slice(0, 3).map(activity => {
+              const { label, timeSince, Icon, iconBg } = getRecentActivityPresentation(activity, t, new Date(suggestionNowMs));
+              const date = parseISO(activity.timestamp);
+              const detail = activity.sessionType === 'bottle'
+                ? `${activity.session.volume} ${activity.session.volumeUnit} · `
+                : activity.sessionType === 'breastfeeding' ? t('activity.' + activity.session.breastSide) + ' · ' : '';
+              return (
+                <button key={activity.sessionType + activity.session.id} className="routine-row recent-row"
+                  onClick={() => setEditingActivity(activity)}>
+                  <span className="routine-icon" style={{ color: iconBg }}><Icon width={21} height={21} /></span>
+                  <span className="grid flex-1 min-w-0">
+                    {label}
+                    <small className="routine-caption">{detail}{timeSince}</small>
+                  </span>
+                  <time dateTime={activity.timestamp} dir="ltr">{format(date, language === 'he' ? 'HH:mm' : 'h:mm a')}</time>
+                  <ChevronRight size={15} className="rtl:rotate-180" />
+                </button>
+              );
+            })}
+            {!latestEditableActivity && <p className="routine-caption p-5">{t('routine.emptyBody')}</p>}
+          </div>
+          {latestEditableActivity && (
+            <button className="routine-link undo-last" disabled={!!undoBusyId}
+              onClick={() => setUndoConfirmationActivity(latestEditableActivity)}>
+              <Undo2 size={15} />{t('dashboard.undoLast')}
             </button>
-          </div>
-          <div className={clsx('grid gap-2', translatedFavoriteFeatures.length <= 4 ? 'grid-cols-4' : 'grid-cols-3')}>
-            {translatedFavoriteFeatures.map((feature) => (
-              <QuickAction
-                key={feature.id}
-                label={feature.label}
-                Icon={feature.Icon}
-                color={feature.color}
-                onClick={() => navigate(feature.path)}
-              />
-            ))}
-          </div>
-        </div>
+          )}
+        </section>
+
+        {favoriteFeatureIds.length > 0 && (
+          <section>
+            <div className="routine-heading">
+              <h2 className="routine-title">{t('routine.favorites')}</h2>
+              <Link className="routine-link" to="/more">{t('common.edit')}</Link>
+            </div>
+            <Shortcuts ids={favoriteFeatureIds} />
+          </section>
+        )}
 
         {/* Today's To Do */}
         {medicineTodos.length > 0 && (
           <div>
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2">
-                <span className="text-base">✅</span>
-                <h3 className="text-sm font-bold text-gray-700">{t('dashboard.todayToDo')}</h3>
+                <h3 className="routine-title">{t('dashboard.todayToDo')}</h3>
               </div>
               {incompleteMedicineTodos.length > 0 && (
                 <span className="text-xs font-semibold text-amber-600 bg-amber-100 px-2.5 py-1 rounded-full">
@@ -1325,11 +1120,11 @@ export function DashboardView() {
                       ? t('dashboard.dosesGiven', {
                           given: todo.dosesGiven,
                           max: todo.maxDoses,
-                          last: formatMedicineLastGiven(todo.lastGivenAt, t),
+                          last: formatMedicineLastGiven(todo.lastGivenAt, t, language),
                         })
                       : t('dashboard.dosesGivenNoMax', {
                           given: todo.dosesGiven,
-                          last: formatMedicineLastGiven(todo.lastGivenAt, t),
+                          last: formatMedicineLastGiven(todo.lastGivenAt, t, language),
                         })
                   }
                   done={todo.isComplete}
@@ -1343,8 +1138,7 @@ export function DashboardView() {
         {/* Status Cards */}
         <div>
           <div className="flex items-center gap-2 mb-3 px-1">
-            <span className="text-base">📊</span>
-            <h3 className="text-sm font-bold text-gray-700">{t('dashboard.status')}</h3>
+            <h3 className="routine-title">{t('dashboard.status')}</h3>
           </div>
           <div className="space-y-2">
             {/* Last Feeding */}
@@ -1382,36 +1176,17 @@ export function DashboardView() {
           </div>
         </div>
 
-        {/* Today's Summary */}
-        <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-2 mb-4">
-            <span className="text-base">📈</span>
-            <h3 className="text-sm font-bold text-gray-700">{t('dashboard.todaySummary')}</h3>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="bg-gradient-to-br from-pink-50 to-pink-100 rounded-2xl p-4 text-center shadow-sm">
-              <span className="text-2xl mb-1 block">🍼</span>
-              <p className="text-3xl font-bold text-pink-600">
-                {todaySummary.feedings}
-              </p>
-              <p className="text-xs text-pink-600/80 font-semibold mt-1">{t('dashboard.feedings')}</p>
-            </div>
-            <div className="bg-gradient-to-br from-indigo-50 to-indigo-100 rounded-2xl p-4 text-center shadow-sm">
-              <span className="text-2xl mb-1 block">😴</span>
-              <p className="text-3xl font-bold text-indigo-600">
-                {todaySummary.sleeps}
-              </p>
-              <p className="text-xs text-indigo-600/80 font-semibold mt-1">{t('dashboard.sleeps')}</p>
-            </div>
-            <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-2xl p-4 text-center shadow-sm">
-              <span className="text-2xl mb-1 block">🧷</span>
-              <p className="text-3xl font-bold text-green-600">
-                {todaySummary.diapers}
-              </p>
-              <p className="text-xs text-green-600/80 font-semibold mt-1">{t('dashboard.diapers')}</p>
-            </div>
-          </div>
-        </div>
+        <section>
+          <h2 className="routine-title mb-3">{t('dashboard.todaySummary')}</h2>
+          <Link to="/stats" className="routine-panel grid grid-cols-3 text-center py-4">
+            {Object.entries(todaySummary).map(([key, count]) => (
+              <div key={key}>
+                <strong className="block text-2xl">{count}</strong>
+                <span className="routine-caption">{t('dashboard.' + key)}</span>
+              </div>
+            ))}
+          </Link>
+        </section>
 
         {/* Bottom spacing */}
         <div className="h-4" />
@@ -1438,16 +1213,5 @@ export function DashboardView() {
         />
       )}
     </div>
-  );
-}
-
-// Helper function to check if timestamp is today
-function isToday(timestamp: string): boolean {
-  const date = parseISO(timestamp);
-  const today = new Date();
-  return (
-    date.getDate() === today.getDate() &&
-    date.getMonth() === today.getMonth() &&
-    date.getFullYear() === today.getFullYear()
   );
 }

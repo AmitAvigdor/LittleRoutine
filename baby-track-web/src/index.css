@@ -1,17 +1,20 @@
 @import "tailwindcss";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/heebo";
+@import "./routine.css";
 
 @theme {
   /* Primary Colors - Purple/Pink */
-  --color-primary-50: #f3e5f5;
-  --color-primary-100: #e1bee7;
-  --color-primary-200: #ce93d8;
-  --color-primary-300: #ba68c8;
-  --color-primary-400: #ab47bc;
-  --color-primary-500: #9c27b0;
-  --color-primary-600: #8e24aa;
-  --color-primary-700: #7b1fa2;
-  --color-primary-800: #6a1b9a;
-  --color-primary-900: #4a148c;
+  --color-primary-50: #f5f1ff;
+  --color-primary-100: #ece6ff;
+  --color-primary-200: #dcd1ff;
+  --color-primary-300: #c2afff;
+  --color-primary-400: #a990ec;
+  --color-primary-500: #7858c8;
+  --color-primary-600: #6243b4;
+  --color-primary-700: #53359c;
+  --color-primary-800: #452d82;
+  --color-primary-900: #342555;
 
   --color-secondary-50: #fce4ec;
   --color-secondary-100: #f8bbd9;
@@ -59,12 +62,12 @@
   --color-mood-sleepy: #3f51b5;
 
   /* Night Mode Colors */
-  --color-night-bg: #111315;
-  --color-night-card: #1b1e22;
-  --color-night-card-raised: #23272c;
-  --color-night-border: #30343b;
-  --color-night-text: #f4f4f5;
-  --color-night-text-secondary: #b7bbc3;
+  --color-night-bg: #171823;
+  --color-night-card: #222431;
+  --color-night-card-raised: #2a2c3c;
+  --color-night-border: #353746;
+  --color-night-text: #f6f1ff;
+  --color-night-text-secondary: #b9b5c9;
   --color-night-text-muted: #8b919c;
 }
 
@@ -79,7 +82,7 @@
 
 /* Base styles */
 html {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'DM Sans Variable', 'Heebo Variable', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -88,7 +91,7 @@ body {
   margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
-  background-color: #fafafa;
+  background-color: #fffcf9;
 }
 
 [dir="rtl"] .input-leading-icon {

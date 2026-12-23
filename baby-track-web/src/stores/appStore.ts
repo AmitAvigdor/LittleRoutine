@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Baby, AppSettings } from '@/types';
 import { isNightModeTime } from '@/types';
-import { MAX_FAVORITES } from '@/features/featureCatalog';
+import { DEFAULT_FAVORITE_FEATURE_IDS, DEFAULT_QUICK_LOG, MAX_FAVORITES, QUICK_LOG_OPTIONS } from '@/features/featureCatalog';
 import type { FeatureId } from '@/features/featureCatalog';
 
 interface AppState {
@@ -24,6 +24,8 @@ interface AppState {
   nightMode: boolean;
   sidebarOpen: boolean;
   favoriteFeatureIds: FeatureId[];
+  quickLogIds: FeatureId[];
+  setQuickLogIds: (ids: FeatureId[]) => void;
 
   // Connectivity
   isOnline: boolean;
@@ -62,7 +64,8 @@ const initialState = {
   settings: null,
   nightMode: false,
   sidebarOpen: false,
-  favoriteFeatureIds: [],
+  favoriteFeatureIds: DEFAULT_FAVORITE_FEATURE_IDS,
+  quickLogIds: DEFAULT_QUICK_LOG,
   isOnline: true,
   hasPendingWrites: false,
   dataRefreshVersion: 0,
@@ -115,6 +118,13 @@ export const useAppStore = create<AppState>()(
 
       setNightMode: (enabled) => set({ nightMode: enabled }),
 
+      setQuickLogIds: (ids) => {
+        if (ids.length === DEFAULT_QUICK_LOG.length && new Set(ids).size === ids.length &&
+            ids.every((id) => QUICK_LOG_OPTIONS.includes(id))) {
+          set({ quickLogIds: ids });
+        }
+      },
+
       setFavoriteFeatureIds: (featureIds) =>
         set({ favoriteFeatureIds: sanitizeFavoriteFeatureIds(featureIds) }),
 
@@ -148,8 +158,19 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'baby-track-store',
+      version: 1,
+      migrate: (previous) => {
+        // Before v1 an empty list represented the default pins. Now users can unpin all.
+        const saved = previous as Pick<AppState, 'selectedBabyId' | 'favoriteFeatureIds'>;
+        return {
+          selectedBabyId: saved.selectedBabyId,
+          favoriteFeatureIds: saved.favoriteFeatureIds?.length ? saved.favoriteFeatureIds : DEFAULT_FAVORITE_FEATURE_IDS,
+          quickLogIds: DEFAULT_QUICK_LOG,
+        };
+      },
       partialize: (state) => ({
         selectedBabyId: state.selectedBabyId,
+        quickLogIds: state.quickLogIds,
         favoriteFeatureIds: state.favoriteFeatureIds,
       }),
     }

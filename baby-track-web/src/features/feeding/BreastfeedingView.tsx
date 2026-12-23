@@ -578,7 +578,7 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
           <p className="text-sm text-gray-500 mb-1">{t('feedingScreen.startWith')}</p>
           <p
             className="text-2xl font-bold"
-            style={{ color: BREAST_SIDE_CONFIG[suggestedSide].color }}
+            style={{ color: suggestedSide === 'left' ? 'var(--purple)' : 'var(--poppy)' }}
           >
             {t('feedingScreen.side', { side: getShortSideLabel(suggestedSide) })}
           </p>
@@ -612,21 +612,22 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
                 'transition-all duration-300 transform',
                 isSelected
                   ? 'scale-110 shadow-xl'
-                  : 'scale-100 opacity-40 hover:opacity-60',
+                  : 'scale-100 hover:scale-105',
                 (isTimerRunning || activeSessionId || starting) && !isSelected && 'opacity-20 cursor-not-allowed'
               )}
               style={isSelected ? {
                 background: `linear-gradient(135deg, ${config.color} 0%, ${config.color}dd 100%)`,
                 boxShadow: `0 10px 30px -10px ${config.color}80`
               } : {
-                backgroundColor: '#f3f4f6',
-                border: '2px solid #e5e7eb'
+                backgroundColor: 'var(--panel)',
+                border: '2px solid var(--rule)',
+                color: 'var(--sub)'
               }}
             >
               <span
                 className={clsx(
                   'text-3xl font-bold',
-                  isSelected ? 'text-white' : 'text-gray-400'
+                  isSelected && 'text-white'
                 )}
               >
                 {getSideInitial(side)}
@@ -634,7 +635,7 @@ export function BreastfeedingView({ baby }: BreastfeedingViewProps) {
               <span
                 className={clsx(
                   'text-xs font-medium mt-0.5',
-                  isSelected ? 'text-white/90' : 'text-gray-400'
+                  isSelected && 'text-white/90'
                 )}
               >
                 {getShortSideLabel(side)}

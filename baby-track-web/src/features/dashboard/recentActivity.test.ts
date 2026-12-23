@@ -6,7 +6,7 @@ import type {
   PumpSession,
   SleepSession,
 } from '@/types';
-import { getLatestEditableActivity } from './recentActivity';
+import { getLatestEditableActivity, getRecentActivities } from './recentActivity';
 
 const common = {
   babyId: 'baby-1',
@@ -119,4 +119,14 @@ describe('getLatestEditableActivity', () => {
 
     expect(result).toBeNull();
   });
+});
+
+it('orders editable rows by completion time and skips a running sleep timer', () => {
+  const items = getRecentActivities({
+    feedingSessions: [feeding], pumpSessions: [],
+    sleepSessions: [{ ...sleep, isActive: true, endTime: null }],
+    bottleSessions: [{ ...bottle, timestamp: '2026-08-16T10:10:00.000Z' }],
+    diaperChanges: [diaper],
+  });
+  expect(items.map(item => item.sessionType)).toEqual(['diaper', 'breastfeeding', 'bottle']);
 });

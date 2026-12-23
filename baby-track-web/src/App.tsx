@@ -16,7 +16,9 @@ const FeedingHub = lazy(() => import('@/features/feeding/FeedingHub').then((modu
 const PumpPage = lazy(() => import('@/features/feeding/PumpPage').then((module) => ({ default: module.PumpPage })));
 const SleepView = lazy(() => import('@/features/sleep/SleepView').then((module) => ({ default: module.SleepView })));
 const DiaperView = lazy(() => import('@/features/diaper/DiaperView').then((module) => ({ default: module.DiaperView })));
+const TimelineView = lazy(() => import('@/features/stats/TimelineView'));
 const StatsView = lazy(() => import('@/features/stats/StatsView').then((module) => ({ default: module.StatsView })));
+const DiaryView = lazy(() => import('@/features/diary/DiaryView'));
 const MoreView = lazy(() => import('@/features/more/MoreView').then((module) => ({ default: module.MoreView })));
 const BabyManagement = lazy(() => import('@/features/babies/BabyManagement').then((module) => ({ default: module.BabyManagement })));
 const BabyForm = lazy(() => import('@/features/babies/BabyForm').then((module) => ({ default: module.BabyForm })));
@@ -131,6 +133,9 @@ function AppRoutes() {
           <Route path="/feed" element={<FeedingHub />} />
           <Route path="/sleep" element={<SleepView />} />
           <Route path="/diaper" element={<DiaperView />} />
+          <Route path="/timeline" element={<TimelineView />} />
+          <Route path="/insights" element={<StatsView />} />
+          <Route path="/more/diary" element={<DiaryView />} />
           <Route path="/stats" element={<StatsView />} />
           <Route path="/more" element={<MoreView />} />
           <Route path="/more/babies" element={<BabyManagement />} />

@@ -1,3 +1,4 @@
+import { useAvailableMilk } from './useAvailableMilk';
 import { format } from 'date-fns';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,6 +45,7 @@ export function MilkStashView() {
   const [notes, setNotes] = useState('');
 
   const volumeUnit = settings?.preferredVolumeUnit || 'oz';
+  const { fridge, freezer } = useAvailableMilk(stash, volumeUnit);
 
   useEffect(() => {
     if (!user || !activeBabyId) {
@@ -254,9 +256,6 @@ export function MilkStashView() {
   const freezerMilk = stash.filter(s => s.location === 'freezer');
   const inUseMilk = stash.filter(s => s.isInUse);
 
-  const totalFridgeVolume = fridgeMilk.reduce((sum, s) => sum + s.volume, 0);
-  const totalFreezerVolume = freezerMilk.reduce((sum, s) => sum + s.volume, 0);
-
   return (
     <div>
       <Header
@@ -271,19 +270,19 @@ export function MilkStashView() {
       />
 
       <div className="px-4 py-4 space-y-4">
-        {/* Summary */}
+        <h2 className="routine-title">{t('routine.available')}</h2>
         <div className="grid grid-cols-2 gap-4">
           <Card className="text-center bg-blue-50">
             <p className="text-2xl font-bold text-blue-600">
-              {totalFridgeVolume.toFixed(1)} {volumeUnit}
+              {fridge.volume.toFixed(1)} {volumeUnit}
             </p>
-            <p className="text-sm text-blue-500">Fridge ({fridgeMilk.length})</p>
+            <p className="text-sm text-blue-500">{t('routine.fridge')} ({fridge.count})</p>
           </Card>
           <Card className="text-center bg-indigo-50">
             <p className="text-2xl font-bold text-indigo-600">
-              {totalFreezerVolume.toFixed(1)} {volumeUnit}
+              {freezer.volume.toFixed(1)} {volumeUnit}
             </p>
-            <p className="text-sm text-indigo-500">Freezer ({freezerMilk.length})</p>
+            <p className="text-sm text-indigo-500">{t('routine.freezer')} ({freezer.count})</p>
           </Card>
         </div>
 
@@ -316,13 +315,13 @@ export function MilkStashView() {
             </div>
 
             <p className="text-sm text-gray-600 mb-3">
-              How much milk was used? (Total: {selectedMilkItem.volume} {volumeUnit})
+              How much milk was used? (Total: {selectedMilkItem.volume} {selectedMilkItem.volumeUnit})
             </p>
 
             <Input
               type="number"
               step="0.5"
-              label={`Amount used (${volumeUnit})`}
+              label={`Amount used (${selectedMilkItem.volumeUnit})`}
               value={usedVolume}
               onChange={(e) => setUsedVolume(e.target.value)}
               max={selectedMilkItem.volume}
@@ -331,7 +330,7 @@ export function MilkStashView() {
 
             {parseFloat(usedVolume) < selectedMilkItem.volume && parseFloat(usedVolume) > 0 && (
               <p className="text-sm text-blue-600 mb-2">
-                Remaining: {(selectedMilkItem.volume - parseFloat(usedVolume)).toFixed(1)} {volumeUnit} will stay in stash
+                Remaining: {(selectedMilkItem.volume - parseFloat(usedVolume)).toFixed(1)} {selectedMilkItem.volumeUnit} will stay in stash
               </p>
             )}
 
@@ -444,7 +443,7 @@ export function MilkStashView() {
             <Input
               type="number"
               step="0.5"
-              label={`Volume (${volumeUnit})`}
+              label={`Volume (${editingMilkItem.volumeUnit})`}
               value={editVolume}
               onChange={(e) => setEditVolume(e.target.value)}
               min="0.5"
@@ -588,7 +587,7 @@ export function MilkStashView() {
                 <MilkCard
                   key={item.id}
                   item={item}
-                  volumeUnit={volumeUnit}
+                  volumeUnit={item.volumeUnit}
                   selectionMode={selectionMode}
                   isSelected={selectedForDeletion.includes(item.id)}
                   onToggleSelect={() => handleToggleDeleteSelection(item.id)}
@@ -613,7 +612,7 @@ export function MilkStashView() {
                 <MilkCard
                   key={item.id}
                   item={item}
-                  volumeUnit={volumeUnit}
+                  volumeUnit={item.volumeUnit}
                   selectionMode={selectionMode}
                   isSelected={selectedForDeletion.includes(item.id)}
                   onToggleSelect={() => handleToggleDeleteSelection(item.id)}
@@ -638,7 +637,7 @@ export function MilkStashView() {
                 <MilkCard
                   key={item.id}
                   item={item}
-                  volumeUnit={volumeUnit}
+                  volumeUnit={item.volumeUnit}
                   selectionMode={selectionMode}
                   isSelected={selectedForDeletion.includes(item.id)}
                   onToggleSelect={() => handleToggleDeleteSelection(item.id)}

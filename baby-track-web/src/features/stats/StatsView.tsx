@@ -1,3 +1,5 @@
+import { WeeklyTrends } from './WeeklyTrendCards';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { format, parseISO } from 'date-fns';
@@ -17,15 +19,12 @@ import {
   Droplet,
   Footprints,
   Gamepad2,
-  History,
   Leaf,
   Lightbulb,
   Milk,
   Moon,
   Sun,
   Info,
-  ChevronDown,
-  LoaderCircle,
 } from 'lucide-react';
 import {
   Bar,
@@ -40,15 +39,11 @@ import {
 } from 'recharts';
 import {
   buildFeedingChartData,
-  buildHistoryItems,
   buildInsights,
   buildStatsSummary,
   formatHoursAsFriendlyDuration,
   getDateRange,
   getFilteredStatsData,
-  groupHistoryItems,
-  type HistoryFilter,
-  type HistoryIcon,
   type InsightPatternCard,
   type InsightsSummary,
   type SleepDurationByTimeOfDay,
@@ -59,11 +54,10 @@ import {
 } from './statsProcessing';
 import { useStatsData } from './useStatsData';
 
-type ViewMode = 'stats' | 'history' | 'insights';
+type ViewMode = 'stats' | 'insights';
 
 const viewModeOptions = [
   { value: 'stats', label: 'Stats', icon: <BarChart3 className="w-4 h-4" /> },
-  { value: 'history', label: 'History', icon: <History className="w-4 h-4" /> },
   { value: 'insights', label: 'Insights', icon: <Lightbulb className="w-4 h-4" /> },
 ];
 
@@ -71,15 +65,6 @@ const filterOptions = [
   { value: 'today', label: 'Today' },
   { value: 'week', label: 'This Week' },
   { value: 'all', label: 'All Time' },
-];
-
-const historyFilterOptions = [
-  { value: 'all', label: 'All' },
-  { value: 'feeding', label: 'Feeding' },
-  { value: 'sleep', label: 'Sleep' },
-  { value: 'diaper', label: 'Diaper' },
-  { value: 'play', label: 'Play' },
-  { value: 'walks', label: 'Walks' },
 ];
 
 type WeeklyCardTone = 'sleep' | 'feeding' | 'bottle' | 'diaper' | 'play' | 'walk';
@@ -120,31 +105,6 @@ interface SleepWakeMetricCardPresentation {
   icon: ReactNode;
   surfaceClassName: string;
   iconClassName: string;
-}
-
-function renderHistoryIcon(icon: HistoryIcon, color: string) {
-  const iconClass = 'w-5 h-5';
-
-  switch (icon) {
-    case 'baby':
-      return <Baby className={iconClass} style={{ color }} />;
-    case 'milk':
-      return <Milk className={iconClass} style={{ color }} />;
-    case 'droplet':
-      return <Droplet className={iconClass} style={{ color }} />;
-    case 'moon':
-      return <Moon className={iconClass} style={{ color }} />;
-    case 'sun':
-      return <Sun className={iconClass} style={{ color }} />;
-    case 'leaf':
-      return <Leaf className={iconClass} style={{ color }} />;
-    case 'gamepad':
-      return <Gamepad2 className={iconClass} style={{ color }} />;
-    case 'footprints':
-      return <Footprints className={iconClass} style={{ color }} />;
-    default:
-      return null;
-  }
 }
 
 function getWeeklyMetricIcon(id: WeeklyInsightMetric['id']) {
@@ -862,9 +822,10 @@ export function StatsView() {
   useAuth();
   const { selectedBaby, babies, settings } = useAppStore();
   const [, startViewTransition] = useTransition();
-  const [viewMode, setViewMode] = useState<ViewMode>('stats');
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const viewMode: ViewMode = pathname === '/insights' ? 'insights' : 'stats';
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('today');
-  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [countdownNowMs, setCountdownNowMs] = useState(() => Date.now());
 
   const volumeUnit = settings?.preferredVolumeUnit || 'oz';
@@ -903,14 +864,6 @@ export function StatsView() {
       { name: t('stats.labels.Full'), value: stats.fullCount, color: '#795548' },
     ].filter((entry) => entry.value > 0);
   }, [stats, t]);
-
-  const groupedHistory = useMemo(() => {
-    if (viewMode !== 'history') {
-      return [];
-    }
-
-    return groupHistoryItems(buildHistoryItems(statsData, historyFilter));
-  }, [historyFilter, statsData, viewMode]);
 
   const insights = useMemo(
     () => (viewMode === 'insights' ? buildInsights(statsData) : null),
@@ -1003,18 +956,21 @@ export function StatsView() {
 
   return (
     <div>
-      <Header title={t('nav.stats')} />
+      <Header title={t('routine.insights')} />
 
       <div className="px-4 py-4 space-y-4">
         <div className="flex justify-center">
           <SegmentedControl
             options={viewModeOptions.map(option => ({ ...option, label: t('stats.labels.' + option.label.replaceAll(' ', '_')) }))}
             value={viewMode}
-            onChange={(value) => startViewTransition(() => setViewMode(value as ViewMode))}
+            onChange={(value) => startViewTransition(() => navigate('/' + value))}
           />
         </div>
 
-        {hasMore && viewMode !== 'history' && (
+        {viewMode === 'insights' && (
+          <WeeklyTrends data={statsData} babyId={selectedBaby?.id} now={countdownNowMs} />
+        )}
+        {hasMore && (
           <Card className="border border-amber-200">
             <p className="text-sm text-amber-800">{t('stats.partialData')}</p>
             <Button type="button" variant="outline" onClick={loadMore} disabled={isLoadingMore} className="mt-2">
@@ -1160,65 +1116,6 @@ export function StatsView() {
                     Bottle
                   </span>
                 </div>
-              </Card>
-            )}
-          </>
-        )}
-
-        {viewMode === 'history' && (
-          <>
-            <div className="flex justify-center">
-              <SegmentedControl
-                options={historyFilterOptions.map(option => ({ ...option, label: t('stats.labels.' + option.label.replaceAll(' ', '_')) }))}
-                value={historyFilter}
-                onChange={(value) => startViewTransition(() => setHistoryFilter(value as HistoryFilter))}
-              />
-            </div>
-
-            {groupedHistory.length > 0 ? (
-              <div className="space-y-4">
-                {groupedHistory.map((group) => (
-                  <div key={group.date}>
-                    <h3 className="text-sm font-semibold text-gray-500 mb-2 px-1">
-                      {group.dateLabel}
-                    </h3>
-                    <Card padding="none">
-                      <div className="divide-y divide-gray-50">
-                        {group.items.map((item) => (
-                          <div key={item.id} className="px-4 py-3 flex items-center gap-3">
-                            <div
-                              className="w-10 h-10 rounded-full flex items-center justify-center"
-                              style={{ backgroundColor: `${item.color}20` }}
-                            >
-                              {renderHistoryIcon(item.icon, item.color)}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-gray-900 truncate">{item.details}</p>
-                              <div className="flex items-center gap-2 text-sm text-gray-500">
-                                <Clock className="w-3 h-3 flex-shrink-0" />
-                                <span>{format(parseISO(item.timestamp), 'h:mm a')}</span>
-                                {item.subDetails && (
-                                  <>
-                                    <span>•</span>
-                                    <span>{item.subDetails}</span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </Card>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Card className="text-center py-8">
-                <History className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-500">No history to show</p>
-                <p className="text-sm text-gray-400 mt-1">
-                  Start tracking to see your history here
-                </p>
               </Card>
             )}
           </>
@@ -1498,14 +1395,14 @@ export function StatsView() {
                   <div className="w-14 h-14 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-4">
                     <Lightbulb className="w-7 h-7 text-blue-600" />
                   </div>
-                  <h3 className="text-xl font-bold text-gray-900">Insights are warming up</h3>
+                  <h3 className="text-xl font-bold text-gray-900">{t('routine.warming')}</h3>
                   <p className="text-sm text-gray-500 mt-2 max-w-sm mx-auto">
-                    Track a few more feeding or sleep events and we will start surfacing trends, routines, and comparisons.
+                    {t('routine.warmingBody')}
                   </p>
 
                   <div className="mt-6 max-w-sm mx-auto text-left">
                     <div className="flex items-center justify-between text-sm font-medium text-gray-700 mb-2">
-                      <span>Progress to unlock</span>
+                      <span>{t('routine.progress')}</span>
                       <span>{Math.min(insights.readinessCount, insights.readinessTarget)}/{insights.readinessTarget}</span>
                     </div>
                     <div className="h-3 bg-white rounded-full overflow-hidden border border-blue-100">
@@ -1516,8 +1413,8 @@ export function StatsView() {
                     </div>
                     <p className="text-xs text-gray-500 mt-3">
                       {insights.readinessCount >= insights.readinessTarget
-                        ? 'Enough data is available. Keep tracking and insights will appear shortly.'
-                        : `${insights.readinessTarget - insights.readinessCount} more feed or sleep logs to go.`}
+                        ? t('routine.enough')
+                        : t('routine.remaining', { count: insights.readinessTarget - insights.readinessCount })}
                     </p>
                   </div>
                 </div>
@@ -1526,26 +1423,6 @@ export function StatsView() {
           </>
         )}
 
-        {hasMore && viewMode === 'history' && (
-          <div className="flex flex-col items-center gap-2 py-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={loadMore}
-              disabled={isLoadingMore}
-            >
-              {isLoadingMore ? (
-                <LoaderCircle className="w-4 h-4 me-2 animate-spin" />
-              ) : (
-                <ChevronDown className="w-4 h-4 me-2" />
-              )}
-              {isLoadingMore ? t('stats.loadingOlder') : t('stats.loadOlder')}
-            </Button>
-            {loadMoreError && (
-              <p className="text-sm text-red-600" role="alert">{t('stats.loadOlderError')}</p>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Header } from '@/components/layout/Header';
@@ -5,7 +6,6 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Toggle } from '@/components/ui/Toggle';
 import { SegmentedControl } from '@/components/ui/Select';
-import { Button } from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
 import { updateSettings } from '@/lib/firestore';
 import { VolumeUnit, WeightUnit, LengthUnit, FeedingTypePreference, LanguagePreference } from '@/types';
@@ -15,9 +15,13 @@ import {
   getNotificationPermission,
   requestNotificationPermission,
 } from '@/lib/notifications';
-import { User, Moon, Bell, Scale, Baby, Milk, BellOff } from 'lucide-react';
+import { User, Baby, Milk, BellOff } from 'lucide-react';
 
 export function SettingsView() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash]);
   const { t } = useTranslation();
   const { settings, setSettings } = useAppStore();
   const [saving, setSaving] = useState(false);
@@ -107,7 +111,7 @@ export function SettingsView() {
     <div>
       <Header title={t('settings.title')} showBabySwitcher={false} />
 
-      <div className="px-4 py-4 space-y-4">
+      <div className="px-4 py-4 space-y-4" aria-busy={saving}>
         {/* User Info */}
         <Card>
           <CardHeader
@@ -135,7 +139,7 @@ export function SettingsView() {
         </Card>
 
         {/* Language */}
-        <Card>
+        <Card id="appearance" className="scroll-mt-24">
           <CardHeader
             title={t('language.label')}
             subtitle={t('language.subtitle')}
@@ -259,7 +263,7 @@ export function SettingsView() {
         </Card>
 
         {/* Reminders */}
-        <Card>
+        <Card id="notifications" className="scroll-mt-24">
           <CardHeader
             title={t('settings.reminders')}
             subtitle={t('settings.remindersSubtitle')}

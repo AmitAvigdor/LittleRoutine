@@ -16,6 +16,7 @@ interface HeaderProps {
   rightAction?: React.ReactNode;
   gradient?: boolean;
   subtitle?: string;
+  homeAvatar?: React.ReactNode;
 }
 
 export function Header({
@@ -24,6 +25,7 @@ export function Header({
   rightAction,
   gradient = false,
   subtitle,
+  homeAvatar,
 }: HeaderProps) {
   const { t } = useTranslation();
   const [showDropdown, setShowDropdown] = useState(false);
@@ -56,7 +58,7 @@ export function Header({
     <header
       className={clsx(
         'sticky top-0 z-40 safe-top',
-        gradient ? 'gradient-primary text-white' : 'bg-white border-b border-gray-100'
+        homeAvatar ? 'routine-header' : gradient ? 'gradient-primary text-white' : 'bg-white border-b border-gray-100'
       )}
     >
       <div className="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
@@ -64,7 +66,7 @@ export function Header({
         <div className="flex min-w-0 items-center gap-3">
           <h1
             className={clsx(
-              'text-xl font-bold',
+              homeAvatar && selectedBaby ? 'sr-only' : 'text-xl font-bold',
               gradient ? 'text-white' : 'text-gray-900'
             )}
           >
@@ -72,33 +74,48 @@ export function Header({
           </h1>
 
           {showBabySwitcher && selectedBaby && (
-            <div className="relative">
+            <div className="relative min-w-0">
               <button
+                aria-expanded={showDropdown}
                 onClick={() => setShowDropdown(!showDropdown)}
                 className={clsx(
-                  'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium',
+                  homeAvatar ? 'routine-profile' : 'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium',
                   'transition-all duration-200',
-                  gradient
+                  !homeAvatar && (gradient
                     ? 'bg-white/20 text-white hover:bg-white/30'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200')
                 )}
               >
-                <div
-                  className="w-5 h-5 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                  style={{ backgroundColor: babyColor }}
-                >
-                  {selectedBaby.name.charAt(0).toUpperCase()}
-                </div>
-                <span className="max-w-[80px] truncate">{selectedBaby.name}</span>
-                {subtitle && (
-                  <span className={clsx(
-                    'text-xs',
-                    gradient ? 'text-white/70' : 'text-gray-400'
-                  )}>
-                    ({subtitle})
-                  </span>
+                {homeAvatar ? (
+                  <>
+                    {selectedBaby.photoUrl
+                      ? <img src={selectedBaby.photoUrl} alt="" className="routine-avatar" />
+                      : homeAvatar}
+                    <span className="min-w-0">
+                      <strong><span className="truncate">{selectedBaby.name}</span><ChevronDown size={16} /></strong>
+                      {subtitle && <span className="routine-caption">{subtitle}</span>}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div
+                      className="w-5 h-5 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                      style={{ backgroundColor: babyColor }}
+                    >
+                      {selectedBaby.name.charAt(0).toUpperCase()}
+                    </div>
+                    <span className="max-w-[80px] truncate">{selectedBaby.name}</span>
+                    {subtitle && (
+                      <span className={clsx(
+                        'text-xs',
+                        gradient ? 'text-white/70' : 'text-gray-400'
+                      )}>
+                        ({subtitle})
+                      </span>
+                    )}
+                    <ChevronDown className="w-4 h-4" />
+                  </>
                 )}
-                <ChevronDown className="w-4 h-4" />
               </button>
 
               {/* Dropdown */}
@@ -160,7 +177,7 @@ export function Header({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className={clsx("flex shrink-0 items-center", !homeAvatar && "gap-2")}>
           {userId && selectedBaby && (
             <button
               type="button"

@@ -1,3 +1,5 @@
+import i18n from '@/i18n';
+import { getSolidFoodTimelineTimestamp } from '@/features/nutrition/solidFoodUtils';
 import {
   endOfDay,
   endOfWeek,
@@ -14,6 +16,9 @@ import type {
   DiaperChange,
   FeedingSession,
   PlaySession,
+  Medicine,
+  MedicineLog,
+  SolidFood,
   PumpSession,
   SleepSession,
   WalkSession,
@@ -30,7 +35,7 @@ import {
 } from '@/types';
 
 export type TimeFilter = 'today' | 'week' | 'all';
-export type HistoryFilter = 'all' | 'feeding' | 'sleep' | 'diaper' | 'play' | 'walks';
+export type HistoryFilter = 'all' | 'feeding' | 'sleep' | 'diaper' | 'play' | 'walks' | 'medicine';
 
 export interface StatsDataSnapshot {
   feedingSessions: FeedingSession[];
@@ -83,11 +88,11 @@ export interface FeedingChartPoint {
   bottle: number;
 }
 
-export type HistoryIcon = 'baby' | 'milk' | 'droplet' | 'moon' | 'sun' | 'leaf' | 'gamepad' | 'footprints';
+export type HistoryIcon = 'baby' | 'milk' | 'droplet' | 'moon' | 'sun' | 'leaf' | 'gamepad' | 'footprints' | 'pill' | 'apple';
 
 export interface HistoryItem {
   id: string;
-  type: 'breastfeeding' | 'bottle' | 'pump' | 'sleep' | 'diaper' | 'play' | 'walk';
+  type: 'breastfeeding' | 'bottle' | 'pump' | 'sleep' | 'diaper' | 'play' | 'walk' | 'medicine' | 'solid';
   timestamp: string;
   duration?: number;
   details: string;
@@ -431,11 +436,44 @@ export function buildFeedingChartData(
 
 export function buildHistoryItems(
   data: StatsDataSnapshot,
-  historyFilter: HistoryFilter
+  historyFilter: HistoryFilter,
+  { language = 'en', medicines = [], medicineLogs = {}, solidFoods = [] }: {
+    language?: string;
+    medicines?: Medicine[];
+    medicineLogs?: Record<string, MedicineLog[]>;
+    solidFoods?: SolidFood[];
+  } = {}
 ): HistoryItem[] {
   const items: HistoryItem[] = [];
+  const t = i18n.getFixedT(language);
+  const hebrew = language.startsWith('he');
+  const duration = (seconds: number, sleep = false) => {
+    if (!hebrew) return sleep ? formatSleepDuration(seconds) : formatDuration(seconds);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    return [hours && `${hours} שע׳`, minutes && `${minutes} דק׳`].filter(Boolean).join(' ') || `${seconds} שנ׳`;
+  };
+
+  if (historyFilter === 'all' || historyFilter === 'medicine') {
+    for (const medicine of medicines) {
+      for (const log of medicineLogs[medicine.id] ?? []) {
+        if (log.babyId !== medicine.babyId) continue;
+        items.push({
+          id: `dose-${log.id}`, type: 'medicine', icon: 'pill', color: '#ab5a16',
+          timestamp: log.timestamp, details: medicine.name, subDetails: log.notes ?? undefined,
+        });
+      }
+    }
+  }
+
 
   if (historyFilter === 'all' || historyFilter === 'feeding') {
+    for (const food of solidFoods) {
+      items.push({
+        id: `food-${food.id}`, type: 'solid', icon: 'apple', color: '#21786c',
+        timestamp: getSolidFoodTimelineTimestamp(food), details: t('routine.solids'), subDetails: food.foodName,
+      });
+    }
     data.feedingSessions
       .filter((session) => !session.isActive)
       .forEach((session) => {
@@ -444,8 +482,8 @@ export function buildHistoryItems(
           type: 'breastfeeding',
           timestamp: session.startTime,
           duration: session.duration,
-          details: `Breastfeeding - ${BREAST_SIDE_CONFIG[session.breastSide].label}`,
-          subDetails: formatDuration(session.duration),
+          details: `${t('activity.breastfeeding')} - ${t('activity.' + session.breastSide)}`,
+          subDetails: duration(session.duration),
           color: BREAST_SIDE_CONFIG[session.breastSide].color,
           icon: 'baby',
         });
@@ -456,7 +494,7 @@ export function buildHistoryItems(
         id: `bottle-${session.id}`,
         type: 'bottle',
         timestamp: session.timestamp,
-        details: `Bottle - ${BOTTLE_CONTENT_CONFIG[session.contentType].label}`,
+        details: `${t('activity.bottle')} - ${t('activity.' + session.contentType)}`,
         subDetails: `${session.volume} ${session.volumeUnit}`,
         color: BOTTLE_CONTENT_CONFIG[session.contentType].color,
         icon: 'milk',
@@ -471,8 +509,8 @@ export function buildHistoryItems(
           type: 'pump',
           timestamp: session.startTime,
           duration: session.duration,
-          details: `Pumping - ${session.side === 'both' ? 'Both sides' : `${session.side.charAt(0).toUpperCase()}${session.side.slice(1)}`}`,
-          subDetails: `${session.volume} ${session.volumeUnit} • ${formatDuration(session.duration)}`,
+          details: `${t('activity.pumping')} - ${t('activity.' + (session.side === 'both' ? 'bothSides' : session.side))}`,
+          subDetails: `${session.volume} ${session.volumeUnit} • ${duration(session.duration)}`,
           color: '#2196f3',
           icon: 'droplet',
         });
@@ -489,8 +527,8 @@ export function buildHistoryItems(
           type: 'sleep',
           timestamp: session.startTime,
           duration: session.duration,
-          details: SLEEP_TYPE_CONFIG[session.type].label,
-          subDetails: `${formatSleepDuration(session.duration)} - Wake ${format(parseISO(wakeTime), 'h:mm a')}`,
+          details: t(session.type === 'nap' ? 'activity.nap' : 'routine.night'),
+          subDetails: `${duration(session.duration, true)} - ${t('routine.wake')} ${format(parseISO(wakeTime), hebrew ? 'HH:mm' : 'h:mm a')}`,
           color: SLEEP_TYPE_CONFIG[session.type].color,
           icon: session.type === 'nap' ? 'sun' : 'moon',
         });
@@ -506,7 +544,7 @@ export function buildHistoryItems(
         id: `diaper-${change.id}`,
         type: 'diaper',
         timestamp: change.timestamp,
-        details: `Diaper - ${config.label}`,
+        details: `${t('features.diaper')} - ${t('activity.' + displayType + 'Diaper')}`,
         subDetails: change.notes || undefined,
         color: config.color,
         icon: 'leaf',
@@ -523,8 +561,8 @@ export function buildHistoryItems(
           type: 'play',
           timestamp: session.startTime,
           duration: session.duration,
-          details: `Play - ${PLAY_TYPE_CONFIG[session.type].label}`,
-          subDetails: formatDuration(session.duration),
+          details: `${t('features.play')} - ${t('routine.playTypes.' + session.type)}`,
+          subDetails: duration(session.duration),
           color: PLAY_TYPE_CONFIG[session.type].color,
           icon: 'gamepad',
         });
@@ -540,8 +578,8 @@ export function buildHistoryItems(
           type: 'walk',
           timestamp: session.startTime,
           duration: session.duration,
-          details: 'Walk',
-          subDetails: formatDuration(session.duration),
+          details: t('activity.walk'),
+          subDetails: duration(session.duration),
           color: '#8bc34a',
           icon: 'footprints',
         });
@@ -552,7 +590,7 @@ export function buildHistoryItems(
   return items;
 }
 
-export function groupHistoryItems(items: HistoryItem[]): HistoryGroup[] {
+export function groupHistoryItems(items: HistoryItem[], language = 'en'): HistoryGroup[] {
   const groups: Record<string, HistoryItem[]> = {};
 
   items.forEach((item) => {
@@ -565,7 +603,7 @@ export function groupHistoryItems(items: HistoryItem[]): HistoryGroup[] {
 
   return Object.entries(groups).map(([date, groupedItems]) => ({
     date,
-    dateLabel: format(parseISO(date), 'EEEE, MMM d'),
+    dateLabel: parseISO(date).toLocaleDateString(language, { weekday: 'long', month: 'short', day: 'numeric' }),
     items: groupedItems,
   }));
 }

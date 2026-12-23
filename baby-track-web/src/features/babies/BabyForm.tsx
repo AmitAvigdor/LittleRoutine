@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Header } from '@/components/layout/Header';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -14,6 +14,10 @@ import { toast } from '@/stores/toastStore';
 import { Camera, Trash2, Share2, Copy, RefreshCw, X } from 'lucide-react';
 
 export function BabyForm() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash]);
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
@@ -146,7 +150,7 @@ export function BabyForm() {
     try {
       await navigator.clipboard.writeText(shareCode);
       toast.success('Code copied to clipboard');
-    } catch (error) {
+    } catch {
       toast.error('Failed to copy code');
     }
   };
@@ -258,7 +262,7 @@ export function BabyForm() {
 
         {/* Partner Sharing - only show when editing and user is owner */}
         {isEditing && isOwner && (
-          <Card>
+          <Card id="sharing" className="scroll-mt-24">
             <CardHeader
               title="Partner Sharing"
               subtitle="Share access with your partner"

@@ -1,3 +1,4 @@
+import { weeklyTrends } from './weeklyTrends';
 import { describe, expect, it } from 'vitest';
 import { parseISO } from 'date-fns';
 import type {
@@ -272,6 +273,33 @@ describe('statsProcessing', () => {
       expect.objectContaining({ id: 'afternoon', averageMinutes: 53, sleepCount: 4 }),
       expect.objectContaining({ id: 'evening', averageMinutes: null, sleepCount: 0 }),
     ]);
+  });
+
+  it('splits overnight sleep across complete local days and compares only recorded days', () => {
+    const snapshot = createSnapshot({
+      sleepSessions: [
+        createSleepSession({ startTime: '2026-03-22T23:00:00', duration: 3 * 3600 }),
+        createSleepSession({ startTime: '2026-03-24T02:00:00', duration: 4 * 3600 }),
+      ],
+      feedingSessions: [
+        createFeedingSession({ startTime: '2026-03-15T12:00:00' }),
+        createFeedingSession({ startTime: '2026-03-23T12:00:00' }),
+        createFeedingSession({ startTime: '2026-03-23T18:00:00' }),
+        createFeedingSession({ startTime: '2026-03-23T19:00:00', isActive: true }),
+      ],
+    });
+    const [sleep, feeds] = weeklyTrends(snapshot, [], new Date('2026-03-24T15:00:00'));
+    expect(sleep.values.map(row => row.value)).toEqual([0, 0, 0, 0, 0, 1, 2]);
+    expect(sleep.mean).toBe(1.5);
+    expect(sleep.change).toBeNull();
+    expect(feeds.mean).toBe(2);
+    expect(feeds.change).toBe(100);
+  });
+
+  it('localizes timeline events and duration in Hebrew', () => {
+    const items = buildHistoryItems(createSnapshot({ feedingSessions: [createFeedingSession()] }), 'feeding', { language: 'he' });
+    expect(items[0].details).toBe('הנקה - שמאל');
+    expect(items[0].subDetails).toContain('דק׳');
   });
 
   it('shows derived wake time in sleep history details', () => {

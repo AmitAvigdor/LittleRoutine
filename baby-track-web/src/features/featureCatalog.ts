@@ -4,6 +4,7 @@ import {
   Baby,
   BarChart2,
   Briefcase,
+  BookHeart,
   Droplet,
   Footprints,
   Gamepad2,
@@ -21,6 +22,9 @@ import type { FeedingTypePreference } from '@/types/enums';
 
 export type FeatureId =
   | 'feed'
+  | 'breast'
+  | 'bottle'
+  | 'diary'
   | 'pump'
   | 'sleep'
   | 'diaper'
@@ -62,6 +66,9 @@ export const DEFAULT_FAVORITE_FEATURE_IDS: FeatureId[] = ['pump', 'milk-stash', 
 
 export const FEATURE_DEFINITIONS: FeatureDefinition[] = [
   { id: 'feed', label: 'Nursing', formulaLabel: 'Bottle', path: '/feed', color: '#e91e63', icon: Baby, formulaIcon: Milk, emoji: '🍼' },
+  { id: 'breast', label: 'Breastfeeding', path: '/feed?tab=breast', color: '#bc4765', icon: Baby, emoji: '🤱' },
+  { id: 'bottle', label: 'Bottle', path: '/feed?tab=bottle', color: '#4073af', icon: Milk, emoji: '🍼' },
+  { id: 'diary', label: 'Diary', path: '/more/diary', color: '#bc4765', icon: BookHeart, emoji: '📖' },
   { id: 'pump', label: 'Pump', path: '/more/pump', color: '#2196f3', icon: Droplet, emoji: '💧' },
   { id: 'sleep', label: 'Sleep', path: '/sleep', color: '#3f51b5', icon: Moon, emoji: '😴' },
   { id: 'diaper', label: 'Diaper', path: '/diaper', color: '#4caf50', icon: Leaf, emoji: '🧷' },
@@ -126,3 +133,37 @@ export function resolveFavoriteFeatures(
 
   return { features, usesDefault };
 }
+
+export const FEATURE_GROUPS = [
+  { title: 'feeding', ids: ['feed', 'breast', 'bottle', 'pump', 'milk-stash', 'solid-foods'] },
+  { title: 'daily', ids: ['sleep', 'diaper', 'bag', 'play', 'walks', 'stats'] },
+  { title: 'care', ids: ['medicine', 'vaccinations', 'growth', 'teething', 'pediatrician'] },
+  { title: 'memories', ids: ['milestones', 'diary'] },
+] satisfies { title: string; ids: FeatureId[] }[];
+
+export const FEATURE_LABEL_KEYS: Record<FeatureId, string> = {
+  feed: 'features.feedGeneric',
+  breast: 'activity.breastfeeding',
+  bottle: 'activity.bottle',
+  pump: 'activity.pumping',
+  sleep: 'features.sleep',
+  diaper: 'features.diaper',
+  bag: 'features.diaperBag',
+  'milk-stash': 'features.milkStash',
+  stats: 'features.stats',
+  play: 'features.playTime',
+  walks: 'features.walks',
+  growth: 'features.growth',
+  'solid-foods': 'routine.solids',
+  vaccinations: 'routine.vaccines',
+  medicine: 'features.medicine',
+  teething: 'features.teething',
+  pediatrician: 'routine.doctor',
+  milestones: 'features.milestones',
+  diary: 'routine.diary',
+};
+
+export const DEFAULT_QUICK_LOG: FeatureId[] = ['feed', 'sleep', 'diaper', 'medicine'];
+export const QUICK_LOG_OPTIONS: FeatureId[] = [
+  ...DEFAULT_QUICK_LOG, 'breast', 'bottle', 'pump', 'solid-foods', 'play', 'walks', 'growth', 'diary',
+];

@@ -21,13 +21,13 @@ interface RecentActivityInput {
   diaperChanges: DiaperChange[];
 }
 
-export function getLatestEditableActivity({
+export function getRecentActivities({
   feedingSessions,
   pumpSessions,
   bottleSessions,
   sleepSessions,
   diaperChanges,
-}: RecentActivityInput): DashboardRecentActivity | null {
+}: RecentActivityInput): DashboardRecentActivity[] {
   const candidates: DashboardRecentActivity[] = [];
 
   feedingSessions.forEach((session) => {
@@ -56,10 +56,9 @@ export function getLatestEditableActivity({
     candidates.push({ sessionType: 'diaper', session, timestamp: session.timestamp });
   });
 
-  return candidates.reduce<DashboardRecentActivity | null>((latest, candidate) => {
-    if (!latest) return candidate;
-    return new Date(candidate.timestamp).getTime() > new Date(latest.timestamp).getTime()
-      ? candidate
-      : latest;
-  }, null);
+  return candidates.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+}
+
+export function getLatestEditableActivity(input: RecentActivityInput): DashboardRecentActivity | null {
+  return getRecentActivities(input)[0] ?? null;
 }

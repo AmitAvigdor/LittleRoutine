@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { onSnapshotsInSync } from 'firebase/firestore';
@@ -14,6 +14,7 @@ import { clsx } from 'clsx';
 export function MainLayout() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { pathname, hash } = useLocation();
   const {
     setBabies,
     setSettings,
@@ -26,6 +27,10 @@ export function MainLayout() {
     setPendingWrites,
     dataRefreshVersion,
   } = useAppStore();
+
+  useEffect(() => {
+    if (!hash) window.scrollTo(0, 0);
+  }, [pathname, hash, selectedBabyId]);
 
   // Initialize notifications/reminders system
   useNotifications();

@@ -773,7 +773,7 @@ export function buildSmartSuggestion({
     return {
       kind: 'learning',
       title: localText('Learning your patterns...', 'לומדים את השגרה שלכם'),
-      message: localText('Keep tracking for another day or two and smart suggestions will start feeling personal.', 'המשיכו לתעד עוד יום או יומיים כדי לקבל הצעות מותאמות.'),
+      message: localText('Log feeds and sleep to get personal suggestions.', 'תיעוד האכלות ושינה יעזור להתאים לכם הצעות.'),
       detail: localText('We need a little more history before we can predict feeding and sleep rhythms.', 'נדרשות עוד רשומות כדי להעריך את זמני האכלה והשינה.'),
       isOverdue: false,
       actionKind: null,

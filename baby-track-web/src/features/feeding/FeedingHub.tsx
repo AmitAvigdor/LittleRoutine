@@ -1,9 +1,11 @@
+import { useHomeStore } from '@/stores/homeStore';
+import { useAvailableMilk } from '@/features/milkstash/useAvailableMilk';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { format, parseISO } from 'date-fns';
 import { he } from 'date-fns/locale';
-import { Milk, Baby, Clock, Apple } from 'lucide-react';
+import { Milk, Baby, Clock, Apple, ChevronRight } from 'lucide-react';
 import { Header, NoBabiesHeader } from '@/components/layout/Header';
 import { SegmentedControl } from '@/components/ui/Select';
 import { getSolidFoodTimelineTimestamp } from '@/features/nutrition/solidFoodUtils';
@@ -33,6 +35,9 @@ function FeedingModeLoading() {
 export function FeedingHub() {
   const { t, i18n } = useTranslation();
   const { selectedBaby, babies, settings } = useAppStore();
+  const stash = useHomeStore(state => state.activeBabyId === selectedBaby?.id ? state.milkStash : null);
+  const unit = settings?.preferredVolumeUnit ?? 'oz';
+  const { fridge, freezer } = useAvailableMilk(stash ?? [], unit);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab') as FeedingTab | null;
   const [feedingSessions, setFeedingSessions] = useState<FeedingSession[]>([]);
@@ -185,18 +190,7 @@ export function FeedingHub() {
 
   return (
     <div>
-      <Header
-        title={t('nav.feed')}
-        rightAction={activeTab !== 'solids' ? (
-          <button
-            onClick={() => navigate('/more/milk-stash')}
-            className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-            title={t('features.milkStash')}
-          >
-            <Milk className="w-5 h-5 text-gray-600" />
-          </button>
-        ) : undefined}
-      />
+      <Header title={t('nav.feed')} />
 
       <div className="px-4 py-4">
         {/* Tab Selector */}
@@ -208,6 +202,21 @@ export function FeedingHub() {
             fullWidth
           />
         </div>
+
+        {activeTab !== 'solids' && (
+          <button type="button" className="routine-panel routine-row mb-5 -mt-2 py-2 text-start"
+            title={t('features.milkStash')} onClick={() => navigate('/more/milk-stash')}>
+            <Milk size={21} />
+            <div className="flex-1">
+              {t('features.milkStash')}
+              <p className="routine-caption">
+                {t('routine.fridge')} <bdi>{+fridge.volume.toFixed(1)} {unit}</bdi>
+                {' · '}{t('routine.freezer')} <bdi>{+freezer.volume.toFixed(1)} {unit}</bdi>
+              </p>
+            </div>
+            <ChevronRight size={18} className="rtl:rotate-180" />
+          </button>
+        )}
 
         {/* Tab Content */}
         {selectedBaby && (

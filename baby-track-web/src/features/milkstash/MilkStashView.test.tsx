@@ -64,7 +64,7 @@ const makeStashItem = (overrides: Partial<MilkStash> = {}): MilkStash => ({
   volumeUnit: 'oz',
   location: 'fridge',
   pumpedDate: '2024-01-15',
-  expirationDate: '2024-01-19T09:00:00.000Z',
+  expirationDate: new Date(Date.now() + 86_400_000).toISOString(),
   isUsed: false,
   usedDate: null,
   isInUse: false,
@@ -91,6 +91,24 @@ describe('MilkStashView', () => {
     mockUpdateMilkStashVolume.mockResolvedValue(undefined);
     mockUpdateMilkStashLocation.mockReset();
     mockUpdateMilkStashLocation.mockResolvedValue(undefined);
+  });
+
+  it('counts only available portions and converts mixed units without relabeling individual entries', () => {
+    renderMilkStashView();
+    act(() => {
+      milkStashCallback?.([
+        makeStashItem({ volume: 4 }),
+        makeStashItem({ id: 'ml', volume: 60, volumeUnit: 'ml' }),
+        makeStashItem({ id: 'frozen', location: 'freezer', volume: 3 }),
+        makeStashItem({ id: 'used', isUsed: true }),
+        makeStashItem({ id: 'travel', isInUse: true, inUseStartDate: new Date().toISOString() }),
+        makeStashItem({ id: 'expired', expirationDate: '2024-01-19T09:00:00.000Z' }),
+      ]);
+    });
+    expect(screen.getByText('6.0 oz')).toBeInTheDocument();
+    expect(screen.getByText('3.0 oz')).toBeInTheDocument();
+    expect(screen.getByText('60 ml')).toBeInTheDocument();
+    expect(screen.getByText('Fridge (2)')).toBeInTheDocument();
   });
 
   it('subscribes to milk stash by selected baby id', () => {
