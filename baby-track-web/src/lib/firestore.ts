@@ -1445,6 +1445,24 @@ export async function completeOneTimeMedicine(
   return logRef.id;
 }
 
+// Correct an existing dose without recording another administration or changing its author.
+export async function updateMedicineLogTime(log: MedicineLog, timestamp: string): Promise<void> {
+  const time = Date.parse(timestamp);
+  if (!Number.isFinite(time) || time > Date.now()) throw new Error('Invalid dose time');
+
+  const ref = doc(db, 'medicineLogs', log.id);
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error('Dose no longer exists');
+    const current = convertTimestamps(snapshot.data()) as MedicineLog;
+    if (current.babyId !== log.babyId || current.medicineId !== log.medicineId ||
+        current.timestamp !== log.timestamp) {
+      throw new Error('Dose has changed since editing started');
+    }
+    transaction.update(ref, { timestamp, updatedAt: new Date().toISOString() });
+  });
+}
+
 export function subscribeToMedicineLogs(
   medicineId: string,
   callback: (logs: MedicineLog[]) => void,

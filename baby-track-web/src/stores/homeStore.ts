@@ -44,6 +44,7 @@ interface HomeDataState {
   setMedicineLogs: (medicineId: string, logs: MedicineLog[]) => void;
   setMilkStash: (stash: MilkStash[]) => void;
   addOptimisticMedicineLog: (medicineId: string, log: MedicineLog) => void;
+  replaceMedicineLog: (previous: MedicineLog, saved: MedicineLog) => void;
   removeMedicineLog: (medicineId: string, logId: string) => void;
   updateMedicineOptimistically: (medicineId: string, updates: Partial<Medicine>) => void;
   addOptimisticDiaperChange: (change: DiaperChange) => void;
@@ -200,6 +201,21 @@ export const useHomeStore = create<HomeDataState>()((set) => ({
         ),
       },
     })),
+
+  replaceMedicineLog: (previous, saved) =>
+    set((state) => {
+      const { medicineId, babyId } = previous;
+      if (state.activeBabyId && state.activeBabyId !== babyId) return state;
+      const logs = state.medicineLogs[medicineId] ?? [];
+      // A newer live snapshot can arrive before the write promise resolves.
+      const current = logs.find(log => log.id === previous.id);
+      if (!current || current.timestamp !== previous.timestamp) return state;
+      const remaining = logs.filter(log => log.id !== previous.id);
+      if (!remaining.some(log => log.id === saved.id)) remaining.push(saved);
+      return {
+        medicineLogs: { ...state.medicineLogs, [medicineId]: sortByDateDesc(remaining, 'timestamp') },
+      };
+    }),
 
   removeMedicineLog: (medicineId, logId) =>
     set((state) => ({

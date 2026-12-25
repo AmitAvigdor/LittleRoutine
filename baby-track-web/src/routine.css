@@ -66,7 +66,6 @@
 .recent-row time { font-variant-numeric: tabular-nums; font-weight: 500; font-size: 13px; color: var(--sub); white-space: nowrap; }
 .recent-row > svg { color: var(--sub); }
 .recent-row .routine-caption { font-size: 12px; }
-.undo-last { margin-bottom: -10px; color: var(--sub); gap: 6px; }
 .home-content { display: grid; padding: 2px 20px 12px; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .routine-hero { container-type: inline-size; isolation: isolate; border-radius: 26px; position: relative; overflow: hidden; padding: 21px 19px 18px; background: linear-gradient(132deg, var(--sky) 30%, var(--lav)); color: var(--cardtext); }
 .hero-status { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 700; }
@@ -98,7 +97,7 @@
   .routine-profile strong { font-size: 18px; }
   .home-content { padding-inline: 12px; }
   .routine-hero { padding-inline: 15px; }
-  .recent-row { gap: 6px; padding-inline: 9px; }
+  .recent-row, .status-row { gap: 6px; padding-inline: 9px; }
   .favorite-grid a { padding: 6px; font-size: 13px; }
 }
 

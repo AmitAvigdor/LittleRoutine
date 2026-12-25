@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { format, isToday, parseISO } from 'date-fns';
 import { Header } from '@/components/layout/Header';
 import { Card } from '@/components/ui/Card';
@@ -9,7 +10,16 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useAppStore } from '@/stores/appStore';
 import { useHomeStore } from '@/stores/homeStore';
 import { prefetchHomeData } from '@/features/dashboard/homeDataSync';
-import { completeOneTimeMedicine, createMedicine, createMedicineLog, deleteMedicine, subscribeToMedicineLogs, updateMedicine } from '@/lib/firestore';
+import { formatMedicineDateTime } from './medicineTime';
+import {
+  completeOneTimeMedicine,
+  createMedicine,
+  createMedicineLog,
+  deleteMedicine,
+  subscribeToMedicineLogs,
+  updateMedicine,
+  updateMedicineLogTime,
+} from '@/lib/firestore';
 import type { Medicine, MedicineLog } from '@/types';
 import { MedicationFrequency, MEDICATION_FREQUENCY_CONFIG } from '@/types/enums';
 import { Pill, Plus, X, Check, History, AlertTriangle, Pencil, Trash2 } from 'lucide-react';
@@ -65,22 +75,24 @@ function getHoursUntilNextDose(logs: MedicineLog[], hoursInterval: number | null
   return Math.max(0, hoursInterval - hoursSinceLastDose);
 }
 
-function formatMedicineDateTime(timestamp: string): string {
-  return new Date(timestamp).toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+function formatWaitTime(hoursLeft: number, t: TFunction) {
+  const totalMinutes = Math.ceil(hoursLeft * 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return [
+    hours && t('medicineLog.hours', { hours }),
+    minutes && t('medicineLog.minutes', { minutes }),
+  ].filter(Boolean).join(' ');
 }
 
 export function MedicineView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const { selectedBaby } = useAppStore();
   const medicines = useHomeStore((state) => state.medicines);
   const medicineLogs = useHomeStore((state) => state.medicineLogs);
+  const setMedicineLogs = useHomeStore(state => state.setMedicineLogs);
+  const replaceMedicineLog = useHomeStore(state => state.replaceMedicineLog);
   const addOptimisticMedicineLog = useHomeStore((state) => state.addOptimisticMedicineLog);
   const removeMedicineLog = useHomeStore((state) => state.removeMedicineLog);
   const updateMedicineOptimistically = useHomeStore((state) => state.updateMedicineOptimistically);
@@ -88,7 +100,7 @@ export function MedicineView() {
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
   const [selectedMedicineId, setSelectedMedicineId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [manualMedicine, setManualMedicine] = useState<Medicine | null>(null);
+  const [doseForm, setDoseForm] = useState<{ medicine: Medicine; log?: MedicineLog } | null>(null);
   const [loggingDose, setLoggingDose] = useState(false);
 
   // Reminder modal state
@@ -142,6 +154,16 @@ export function MedicineView() {
     ? medicines.find((medicine) => medicine.id === selectedMedicineId) || null
     : null;
 
+  // Home sync already watches active medicines. Only open an additional history
+  // subscription when viewing an archived medicine, including a one-time dose.
+  const archivedId = doseForm && !doseForm.medicine.isActive
+    ? doseForm.medicine.id
+    : selectedMedicine && !selectedMedicine.isActive ? selectedMedicine.id : null;
+  useEffect(() => {
+    if (!archivedId) return;
+    return subscribeToMedicineLogs(archivedId, logs => setMedicineLogs(archivedId, logs));
+  }, [archivedId, setMedicineLogs]);
+
   // Helper to get medicines that still need doses today
   const getMissedMedicines = useCallback((): Medicine[] => {
     const activeMeds = medicines.filter(m => m.isActive && m.frequency !== 'asNeeded');
@@ -181,7 +203,7 @@ export function MedicineView() {
     const checkMissedMedicines = () => {
       const now = new Date();
       const hour = now.getHours();
-      const todayStr = now.toISOString().split('T')[0];
+      const todayStr = format(now, 'yyyy-MM-dd');
 
       // Only show reminder at 9 PM (21:00) or later, and only once per day
       if (hour >= 21 && lastReminderDate !== todayStr) {
@@ -215,7 +237,8 @@ export function MedicineView() {
 
   // Helper to check if a medicine can receive a dose
   const canGiveDose = useCallback((medicine: Medicine): boolean => {
-    const logs = medicineLogs[medicine.id] || [];
+    const logs = medicineLogs[medicine.id];
+    if (!logs) return false;
 
     if (medicine.frequency === 'oneTime') {
       return logs.length === 0;
@@ -297,11 +320,9 @@ export function MedicineView() {
       if (medicine.frequency === 'everyHours' && medicine.hoursInterval) {
         const logs = medicineLogs[medicine.id] || [];
         const hoursLeft = getHoursUntilNextDose(logs, medicine.hoursInterval);
-        const hours = Math.floor(hoursLeft);
-        const minutes = Math.round((hoursLeft - hours) * 60);
-        toast.error(`Wait ${hours > 0 ? `${hours}h ` : ''}${minutes}m before next dose`);
+        toast.error(t('medicineLog.waitBefore', { time: formatWaitTime(hoursLeft, t) }));
       } else {
-        toast.error('Maximum doses for today already given');
+        toast.error(t('medicineLog.allGiven'));
       }
       return false;
     }
@@ -310,7 +331,7 @@ export function MedicineView() {
     setLoggingDose(true);
     const optimisticLogId = `optimistic-medicine-log-${medicine.id}-${Date.now()}`;
 
-    addOptimisticMedicineLog(medicine.id, {
+    const optimisticLog: MedicineLog = {
       id: optimisticLogId,
       medicineId: medicine.id,
       babyId: selectedBaby.id,
@@ -320,23 +341,50 @@ export function MedicineView() {
       notes: null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    addOptimisticMedicineLog(medicine.id, optimisticLog);
 
     try {
-      if (medicine.frequency === 'oneTime') {
-        await completeOneTimeMedicine(medicine.id, selectedBaby.id, user.uid, { timestamp });
-        updateMedicineOptimistically(medicine.id, { isActive: false });
-      } else {
-        await createMedicineLog(medicine.id, selectedBaby.id, user.uid, { timestamp });
-      }
-      prefetchHomeData({ userId: user.uid, babyId: selectedBaby.id });
-      toast.success(t('medicineLog.saved', { name: medicine.name }));
+      const oneTime = medicine.frequency === 'oneTime';
+      const save = oneTime ? completeOneTimeMedicine : createMedicineLog;
+      const id = await save(medicine.id, selectedBaby.id, user.uid, { timestamp });
+      replaceMedicineLog(optimisticLog, { ...optimisticLog, id });
+      if (oneTime) updateMedicineOptimistically(medicine.id, { isActive: false });
+      toast.success(t('medicineLog.recorded', {
+        name: medicine.name, time: formatMedicineDateTime(timestamp, i18n.language),
+      }));
       return true;
     } catch (error) {
       removeMedicineLog(medicine.id, optimisticLogId);
       console.error('Error logging medicine:', error);
       toast.error(t('medicineLog.failed'));
       return false;
+    } finally {
+      setLoggingDose(false);
+    }
+  };
+
+  const saveDoseTime = async (timestamp: string) => {
+    if (!doseForm || !user || !selectedBaby || loggingDose) return;
+    const { medicine, log } = doseForm;
+    if (medicine.babyId !== selectedBaby.id) return;
+    if (!log) {
+      if (await handleGiveMedicine(medicine, timestamp)) {
+        setDoseForm(null);
+        setSelectedMedicineId(medicine.id);
+      }
+      return;
+    }
+
+    if (log.babyId !== selectedBaby.id || log.medicineId !== medicine.id) return;
+    setLoggingDose(true);
+    try {
+      await updateMedicineLogTime(log, timestamp);
+      replaceMedicineLog(log, { ...log, timestamp, updatedAt: new Date().toISOString() });
+      setDoseForm(null);
+      toast.success(t('medicineLog.updated', {
+        name: medicine.name, time: formatMedicineDateTime(timestamp, i18n.language),
+      }));
     } finally {
       setLoggingDose(false);
     }
@@ -424,7 +472,7 @@ export function MedicineView() {
               />
 
               <Input
-                label="Dosage"
+                label={t('medicineLog.dosage')}
                 placeholder="e.g., 5ml, 1 dropper"
                 value={dosage}
                 onChange={(e) => setDosage(e.target.value)}
@@ -432,11 +480,10 @@ export function MedicineView() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Frequency
+                  {t('medicineLog.frequency')}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {(Object.keys(MEDICATION_FREQUENCY_CONFIG) as MedicationFrequency[]).map((freq) => {
-                    const config = MEDICATION_FREQUENCY_CONFIG[freq];
                     return (
                       <button
                         key={freq}
@@ -449,7 +496,7 @@ export function MedicineView() {
                             : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                         )}
                       >
-                        {config.label}
+                        {t('medicineLog.frequencyLabels.' + freq)}
                       </button>
                     );
                   })}
@@ -490,7 +537,9 @@ export function MedicineView() {
             medicine={selectedMedicine}
             onClose={() => setSelectedMedicineId(null)}
             onGive={() => handleGiveMedicine(selectedMedicine)}
-            onManual={() => setManualMedicine(selectedMedicine)}
+            logs={medicineLogs[selectedMedicine.id]}
+            onManual={() => setDoseForm({ medicine: selectedMedicine })}
+            onEditTime={log => setDoseForm({ medicine: selectedMedicine, log })}
             loggingDose={loggingDose}
           />
         )}
@@ -498,14 +547,13 @@ export function MedicineView() {
         {/* Active Medicines */}
         {activeMedicines.length > 0 && (
           <div>
-            <h3 className="font-semibold text-gray-900 mb-2">Active ({activeMedicines.length})</h3>
+            <h3 className="font-semibold text-gray-900 mb-2">{t('medicineLog.active')} ({activeMedicines.length})</h3>
             <div className="space-y-2">
               {activeMedicines.map((medicine) => {
                 const canGive = canGiveDose(medicine);
                 const dosesToday = getDosesToday(medicine);
                 const maxDoses = getMaxDosesPerDay(medicine.frequency);
                 const logs = medicineLogs[medicine.id] || [];
-                const lastGivenAt = logs[0]?.timestamp ?? null;
 
                 return (
                   <MedicineCard
@@ -516,11 +564,12 @@ export function MedicineView() {
                     onEdit={() => openEditForm(medicine)}
                     onDelete={() => handleDeleteMedicine(medicine)}
                     onSelect={() => setSelectedMedicineId(medicine.id)}
-                    onManual={() => setManualMedicine(medicine)}
+                    onManual={() => setDoseForm({ medicine })}
                     canGive={canGive && !loggingDose}
                     dosesToday={dosesToday}
                     maxDoses={maxDoses}
-                    lastGivenAt={lastGivenAt}
+                    logs={medicineLogs[medicine.id]}
+                    onEditTime={log => setDoseForm({ medicine, log })}
                     hoursUntilNext={
                       medicine.frequency === 'everyHours' && medicine.hoursInterval
                         ? getHoursUntilNextDose(logs, medicine.hoursInterval)
@@ -536,7 +585,7 @@ export function MedicineView() {
         {/* Inactive Medicines */}
         {inactiveMedicines.length > 0 && (
           <div>
-            <h3 className="font-semibold text-gray-500 mb-2">Inactive ({inactiveMedicines.length})</h3>
+            <h3 className="font-semibold text-gray-500 mb-2">{t('medicineLog.inactive')} ({inactiveMedicines.length})</h3>
             <div className="space-y-2">
               {inactiveMedicines.map((medicine) => (
                 <MedicineCard
@@ -546,8 +595,9 @@ export function MedicineView() {
                   onEdit={() => openEditForm(medicine)}
                   onDelete={() => handleDeleteMedicine(medicine)}
                   onSelect={() => setSelectedMedicineId(medicine.id)}
-                  lastGivenAt={medicineLogs[medicine.id]?.[0]?.timestamp}
-                  onManual={() => setManualMedicine(medicine)}
+                  logs={medicineLogs[medicine.id]}
+                  onEditTime={log => setDoseForm({ medicine, log })}
+                  onManual={() => setDoseForm({ medicine })}
                   inactive
                 />
               ))}
@@ -563,22 +613,20 @@ export function MedicineView() {
           </Card>
         )}
 
-        {manualMedicine && (
-          <ManualMedicineLog
-            key={manualMedicine.id}
-            medicine={manualMedicine}
+        {doseForm && (
+          <DoseTimeDialog
+            key={doseForm.log?.id ?? doseForm.medicine.id}
+            medicine={doseForm.medicine}
+            log={doseForm.log}
+            logs={medicineLogs[doseForm.medicine.id]}
             saving={loggingDose}
-            onClose={() => setManualMedicine(null)}
-            onSave={async (timestamp) => {
-              if (await handleGiveMedicine(manualMedicine, timestamp)) {
-                setManualMedicine(null);
-              }
-            }}
+            onClose={() => setDoseForm(null)}
+            onSave={saveDoseTime}
           />
         )}
 
         {/* Medicine Reminder Modal */}
-        {!manualMedicine && showReminder && currentMissedMedicines.length > 0 && (
+        {!doseForm && showReminder && currentMissedMedicines.length > 0 && (
           <MedicineReminderModal
             medicines={currentMissedMedicines}
             canGiveDose={canGiveDose}
@@ -615,7 +663,8 @@ function MedicineCard({
   canGive = true,
   dosesToday = 0,
   maxDoses,
-  lastGivenAt,
+  logs,
+  onEditTime,
   hoursUntilNext,
 }: {
   medicine: Medicine;
@@ -629,32 +678,26 @@ function MedicineCard({
   canGive?: boolean;
   dosesToday?: number;
   maxDoses?: number | null;
-  lastGivenAt?: string | null;
+  logs?: MedicineLog[];
+  onEditTime: (log: MedicineLog) => void;
   hoursUntilNext?: number;
 }) {
-  const { t } = useTranslation();
-  const freqConfig = MEDICATION_FREQUENCY_CONFIG[medicine.frequency];
-
-  // Format wait time for everyHours
-  const formatWaitTime = (hours: number) => {
-    const h = Math.floor(hours);
-    const m = Math.round((hours - h) * 60);
-    if (h > 0 && m > 0) return `${h}h ${m}m`;
-    if (h > 0) return `${h}h`;
-    return `${m}m`;
-  };
+  const { t, i18n } = useTranslation();
+  const lastLog = logs?.[0];
+  const oneTimeLogged = medicine.frequency === 'oneTime' && !!lastLog;
+  const showHistory = inactive && !logs;
 
   return (
-    <Card className={clsx('py-3', inactive && 'opacity-60')}>
+    <Card className="py-3">
       <div className="flex items-center gap-3">
-        <div className="flex-1" onClick={onSelect}>
-          <p className="font-medium text-gray-900">{medicine.name}</p>
-          <div className="flex items-center gap-2 mt-1 flex-wrap">
+        <button type="button" className="flex-1 min-w-0 text-start wrap-anywhere" onClick={onSelect}>
+          <bdi className="font-medium text-gray-900">{medicine.name}</bdi>
+          <span className="flex items-center gap-2 mt-1 flex-wrap">
             {medicine.dosage && (
-              <span className="text-sm text-gray-500">{medicine.dosage}</span>
+              <bdi className="text-sm text-gray-500">{medicine.dosage}</bdi>
             )}
             <span className="text-xs px-2 py-0.5 bg-gray-100 rounded-full text-gray-600">
-              {freqConfig.label}
+              {t('medicineLog.frequencyLabels.' + medicine.frequency)}
             </span>
             {/* Show dose progress for scheduled medicines */}
             {!inactive && maxDoses != null && (
@@ -666,23 +709,18 @@ function MedicineCard({
                     : 'bg-blue-100 text-blue-700'
                 )}
               >
-                {dosesToday}/{maxDoses} today
+                {t('medicineLog.progress', { given: dosesToday, max: maxDoses })}
               </span>
             )}
             {/* Show wait time for everyHours */}
             {!inactive && medicine.frequency === 'everyHours' && hoursUntilNext !== undefined && hoursUntilNext > 0 && (
               <span className="text-xs px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full">
-                Wait {formatWaitTime(hoursUntilNext)}
+                {t('medicineLog.wait', { time: formatWaitTime(hoursUntilNext, t) })}
               </span>
             )}
-          </div>
-          {lastGivenAt !== undefined && (
-            <p className="mt-1 text-xs text-gray-500">
-              Last given: {lastGivenAt ? formatMedicineDateTime(lastGivenAt) : 'Never'}
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
+          </span>
+        </button>
+        <div className="shrink-0">
           {!inactive && onGive && (
             <Button
               size="sm"
@@ -690,43 +728,67 @@ function MedicineCard({
               disabled={!canGive}
               className={clsx(!canGive && 'opacity-50 cursor-not-allowed')}
             >
-              <Check className="w-4 h-4 mr-1" />
-              {canGive ? 'Give' : 'Done'}
+              <Check className="w-4 h-4 me-1" />
+              {!logs ? t('common.loading') : t(canGive ? 'medicineLog.give' : 'medicineLog.done')}
             </Button>
           )}
+        </div>
+      </div>
+      {(lastLog || !inactive) && (
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-gray-100 pt-2">
+          <button type="button" onClick={onSelect} className="text-start">
+            <span className="block text-xs text-gray-500">{t('medicineLog.lastGiven')}</span>
+            <span className="text-sm font-semibold text-gray-900">
+              {!logs ? t('common.loading') : lastLog
+                ? <time dateTime={lastLog.timestamp}>{formatMedicineDateTime(lastLog.timestamp, i18n.language)}</time>
+                : t('medicineLog.never')}
+            </span>
+          </button>
+          {lastLog && !lastLog.id.startsWith('optimistic-') && (
+            <button type="button" onClick={() => onEditTime(lastLog)}
+              aria-label={t('medicineLog.editLast', { name: medicine.name })}
+              className="routine-link shrink-0">
+              <Pencil size={15} /> {t('medicineLog.edit')}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2">
+        {showHistory ? (
+          <button type="button" onClick={onSelect} className="routine-link">
+            <History size={16} /> {t('medicineLog.history')}
+          </button>
+        ) : !oneTimeLogged && (
+          <button type="button" onClick={onManual} className="routine-link"
+            aria-label={t('medicineLog.manualFor', { name: medicine.name })}>
+            <History size={16} /> {t('medicineLog.manual')}
+          </button>
+        )}
+        <div className="flex items-center ms-auto -me-2">
           <button
             onClick={onEdit}
-            className="p-2 text-gray-400 hover:text-primary-600"
-            aria-label={`Edit ${medicine.name}`}
+            className="p-2 text-gray-500 hover:text-primary-600"
+            aria-label={t('medicineLog.editMedicine', { name: medicine.name })}
           >
             <Pencil className="h-4 w-4" />
           </button>
-          {!(inactive && medicine.frequency === 'oneTime' && lastGivenAt) && (
+          {!(inactive && medicine.frequency === 'oneTime' && (!logs || oneTimeLogged)) && (
             <button
               onClick={onToggleActive}
-              className="p-2 text-gray-400 hover:text-gray-600 text-xs"
+              className="p-2 text-gray-500 hover:text-gray-600 text-xs"
             >
-              {inactive ? 'Activate' : 'Deactivate'}
+              {t(inactive ? 'medicineLog.activate' : 'medicineLog.deactivate')}
             </button>
           )}
           <button
             onClick={onDelete}
-            className="p-2 text-red-400 hover:text-red-600"
-            aria-label={`Delete ${medicine.name}`}
+            className="p-2 text-red-500 hover:text-red-600"
+            aria-label={t('medicineLog.deleteMedicine', { name: medicine.name })}
           >
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={onManual}
-        className="mt-3 flex items-center gap-2 text-sm font-medium text-primary-600"
-        aria-label={t('medicineLog.manualFor', { name: medicine.name })}
-      >
-        <History className="w-4 h-4" />
-        {t('medicineLog.manual')}
-      </button>
     </Card>
   );
 }
@@ -746,6 +808,7 @@ function MedicineReminderModal({
   onGive: (medicine: Medicine) => void;
   onAddMedicine: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <Card className="w-full max-w-sm">
@@ -763,7 +826,6 @@ function MedicineReminderModal({
         {/* Medicines list */}
         <div className="space-y-2 mb-4 max-h-60 overflow-y-auto">
           {medicines.map((medicine) => {
-            const freqConfig = MEDICATION_FREQUENCY_CONFIG[medicine.frequency];
             const canGive = canGiveDose(medicine);
             const dosesToday = getDosesToday(medicine);
             const maxDoses = getMaxDosesPerDay(medicine.frequency);
@@ -779,7 +841,7 @@ function MedicineReminderModal({
                     {medicine.dosage && (
                       <span className="text-xs text-gray-500">{medicine.dosage}</span>
                     )}
-                    <span className="text-xs text-gray-400">{freqConfig.label}</span>
+                    <span className="text-xs text-gray-400">{t('medicineLog.frequencyLabels.' + medicine.frequency)}</span>
                     {maxDoses !== null && (
                       <span className={clsx(
                         'text-xs px-1.5 py-0.5 rounded',
@@ -796,8 +858,8 @@ function MedicineReminderModal({
                   disabled={!canGive}
                   className={clsx(!canGive && 'opacity-50 cursor-not-allowed')}
                 >
-                  <Check className="w-4 h-4 mr-1" />
-                  {canGive ? 'Give' : 'Done'}
+                  <Check className="w-4 h-4 me-1" />
+                  {t(canGive ? 'medicineLog.give' : 'medicineLog.done')}
                 </Button>
               </div>
             );
@@ -820,30 +882,19 @@ function MedicineReminderModal({
 }
 
 function MedicineDetail({
-  medicine,
-  onClose,
-  onGive,
-  onManual,
-  loggingDose,
+  medicine, logs, onClose, onGive, onManual, onEditTime, loggingDose,
 }: {
   medicine: Medicine;
+  logs?: MedicineLog[];
   onClose: () => void;
   onGive: () => void;
   onManual: () => void;
+  onEditTime: (log: MedicineLog) => void;
   loggingDose: boolean;
 }) {
-  const { t } = useTranslation();
-  const [logs, setLogs] = useState<MedicineLog[]>([]);
+  const { t, i18n } = useTranslation();
+  if (!logs) return <Card role="status">{t('common.loading')}</Card>;
 
-  useEffect(() => {
-    const unsubscribe = subscribeToMedicineLogs(medicine.id, (data) => {
-      setLogs(data);
-    });
-
-    return () => unsubscribe();
-  }, [medicine.id]);
-
-  const freqConfig = MEDICATION_FREQUENCY_CONFIG[medicine.frequency];
   const lastGivenAt = logs[0]?.timestamp ?? null;
 
   // Calculate dose status
@@ -866,19 +917,11 @@ function MedicineDetail({
     ? getHoursUntilNextDose(logs, medicine.hoursInterval)
     : 0;
 
-  const formatWaitTime = (hours: number) => {
-    const h = Math.floor(hours);
-    const m = Math.round((hours - h) * 60);
-    if (h > 0 && m > 0) return `${h}h ${m}m`;
-    if (h > 0) return `${h}h`;
-    return `${m}m`;
-  };
-
   return (
     <Card>
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-gray-900">{medicine.name}</h3>
-        <button onClick={onClose}>
+        <button onClick={onClose} aria-label={t('common.close')}>
           <X className="w-5 h-5 text-gray-400" />
         </button>
       </div>
@@ -886,36 +929,36 @@ function MedicineDetail({
       <div className="space-y-3 mb-4">
         {medicine.dosage && (
           <div className="flex justify-between">
-            <span className="text-gray-500">Dosage</span>
+            <span className="text-gray-500">{t('medicineLog.dosage')}</span>
             <span className="font-medium">{medicine.dosage}</span>
           </div>
         )}
         <div className="flex justify-between">
-          <span className="text-gray-500">Frequency</span>
-          <span className="font-medium">{freqConfig.label}</span>
+          <span className="text-gray-500">{t('medicineLog.frequency')}</span>
+          <span className="font-medium">{t('medicineLog.frequencyLabels.' + medicine.frequency)}</span>
         </div>
         <div className="flex justify-between gap-4">
-          <span className="text-gray-500">Last given</span>
-          <span className="font-medium text-right">
-            {lastGivenAt ? formatMedicineDateTime(lastGivenAt) : 'Never'}
+          <span className="text-gray-500">{t('medicineLog.lastGiven')}</span>
+          <span className="font-medium text-end">
+            {lastGivenAt ? formatMedicineDateTime(lastGivenAt, i18n.language) : t('medicineLog.never')}
           </span>
         </div>
         {maxDoses !== null && (
           <div className="flex justify-between">
-            <span className="text-gray-500">Today</span>
+            <span className="text-gray-500">{t('medicineLog.today')}</span>
             <span
               className={clsx(
                 'font-medium',
                 todayLogs.length >= maxDoses ? 'text-green-600' : 'text-blue-600'
               )}
             >
-              {todayLogs.length}/{maxDoses} doses
+              {t('medicineLog.doses', { given: todayLogs.length, max: maxDoses })}
             </span>
           </div>
         )}
         {medicine.instructions && (
           <div>
-            <span className="text-gray-500">Instructions</span>
+            <span className="text-gray-500">{t('medicineLog.instructions')}</span>
             <p className="text-sm mt-1">{medicine.instructions}</p>
           </div>
         )}
@@ -924,7 +967,7 @@ function MedicineDetail({
       {!canGive && medicine.frequency === 'everyHours' && hoursUntilNext > 0 && (
         <div className="mb-4 p-3 bg-amber-50 rounded-lg text-center">
           <p className="text-sm text-amber-700">
-            Wait {formatWaitTime(hoursUntilNext)} before next dose
+            {t('medicineLog.waitBefore', { time: formatWaitTime(hoursUntilNext, t) })}
           </p>
         </div>
       )}
@@ -932,7 +975,7 @@ function MedicineDetail({
       {!canGive && maxDoses !== null && todayLogs.length >= maxDoses && (
         <div className="mb-4 p-3 bg-green-50 rounded-lg text-center">
           <p className="text-sm text-green-700">
-            All doses for today have been given
+            {t('medicineLog.allGiven')}
           </p>
         </div>
       )}
@@ -942,30 +985,39 @@ function MedicineDetail({
         onClick={onGive}
         disabled={!medicine.isActive || !canGive || loggingDose}
       >
-        <Check className="w-4 h-4 mr-2" />
-        {canGive ? 'Give Now' : 'Complete'}
+        <Check className="w-4 h-4 me-2" />
+        {t(canGive ? 'medicineLog.giveNow' : 'medicineLog.complete')}
       </Button>
 
-      <Button variant="outline" className="w-full mb-4" onClick={onManual}>
-        <History className="w-4 h-4 me-2" />
-        {t('medicineLog.manual')}
-      </Button>
+      {!(medicine.frequency === 'oneTime' && logs.length > 0) && (
+        <Button variant="outline" className="w-full mb-4" onClick={onManual}>
+          <History className="w-4 h-4 me-2" />
+          {t('medicineLog.manual')}
+        </Button>
+      )}
 
       <div>
         <h4 className="font-medium text-gray-700 mb-2 flex items-center gap-2">
           <History className="w-4 h-4" />
-          History
+          {t('medicineLog.history')}
         </h4>
         {logs.length === 0 ? (
-          <p className="text-sm text-gray-400">No doses logged yet</p>
+          <p className="text-sm text-gray-400">{t('medicineLog.empty')}</p>
         ) : (
           <div className="space-y-2 max-h-48 overflow-y-auto">
             {logs.map((log) => (
-              <div key={log.id} className="flex justify-between text-sm py-1 border-b border-gray-100">
-                <span className="text-gray-500">
-                  {formatMedicineDateTime(log.timestamp)}
-                </span>
+              <div key={log.id} className="flex items-center gap-3 text-sm border-b border-gray-100">
+                <time dateTime={log.timestamp} className="flex-1 text-gray-600">
+                  {formatMedicineDateTime(log.timestamp, i18n.language)}
+                </time>
                 {log.givenBy && <span>{log.givenBy}</span>}
+                {!log.id.startsWith('optimistic-') && (
+                  <button type="button" className="routine-link" disabled={loggingDose}
+                    aria-label={t('medicineLog.editDose', { time: formatMedicineDateTime(log.timestamp, i18n.language) })}
+                    onClick={() => onEditTime(log)}>
+                    <Pencil size={15} /> {t('medicineLog.edit')}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -976,58 +1028,64 @@ function MedicineDetail({
 }
 
 
-function ManualMedicineLog({
-  medicine,
-  saving,
-  onClose,
-  onSave,
+function DoseTimeDialog({
+  medicine, log, logs, saving, onClose, onSave,
 }: {
   medicine: Medicine;
+  log?: MedicineLog;
+  logs?: MedicineLog[];
   saving: boolean;
   onClose: () => void;
   onSave: (timestamp: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
-  const [time, setTime] = useState(() => format(new Date(), 'HH:mm'));
-  const [logs, setLogs] = useState<MedicineLog[] | null>(null);
+  const [initial] = useState(() => log ? parseISO(log.timestamp) : new Date());
+  const [date, setDate] = useState(() => format(initial, 'yyyy-MM-dd'));
+  const [time, setTime] = useState(() => format(initial, 'HH:mm'));
   const [error, setError] = useState('');
-
-  useEffect(() => subscribeToMedicineLogs(medicine.id, setLogs), [medicine.id]);
+  const unchanged = log && date === format(initial, 'yyyy-MM-dd') && time === format(initial, 'HH:mm');
+  const stale = log && logs && !logs.some(item => item.id === log.id && item.timestamp === log.timestamp);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (saving || !logs) return;
+    if (saving || !logs || unchanged || stale) return;
     const timestamp = new Date(date + 'T' + time);
-    if (!date || !time || Number.isNaN(timestamp.getTime()) || timestamp > new Date()) {
+    if (!date || !time || Number.isNaN(timestamp.getTime()) || timestamp > new Date() ||
+        format(timestamp, "yyyy-MM-dd'T'HH:mm") !== date + 'T' + time) {
       setError(t('medicineLog.invalidDate'));
       return;
     }
-    if (medicine.frequency === 'oneTime' && logs.length > 0) {
+    if (!log && medicine.frequency === 'oneTime' && logs.length > 0) {
       setError(t('medicineLog.oneTimeLogged'));
       return;
     }
-    if (logs.some(log => Math.floor(Date.parse(log.timestamp) / 60000) === Math.floor(timestamp.getTime() / 60000))) {
+    if (logs.some(item => item.id !== log?.id && Math.floor(Date.parse(item.timestamp) / 60000) === Math.floor(timestamp.getTime() / 60000))) {
       setError(t('medicineLog.duplicate'));
       return;
     }
     setError('');
-    await onSave(timestamp.toISOString());
+    try {
+      await onSave(timestamp.toISOString());
+    } catch {
+      setError(t('medicineLog.updateError'));
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="manual-medicine-title">
+    <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="manual-medicine-title">
       <Card className="w-full max-w-sm max-h-[90dvh] overflow-y-auto">
-        <h3 id="manual-medicine-title" className="font-semibold text-lg text-gray-900">{t('medicineLog.manual')}</h3>
+        <h3 id="manual-medicine-title" className="font-semibold text-lg text-gray-900">{t(log ? 'medicineLog.editTitle' : 'medicineLog.manual')}</h3>
         <p className="font-medium mt-2">{medicine.name} {medicine.dosage && '· ' + medicine.dosage}</p>
-        <p className="text-sm text-gray-500 mt-1">{t('medicineLog.description')}</p>
+        <p className="text-sm text-gray-500 mt-1">{t(log ? 'medicineLog.editDescription' : 'medicineLog.description')}</p>
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <Input type="date" label={t('common.date')} value={date} max={format(new Date(), 'yyyy-MM-dd')} required disabled={saving} onChange={event => { setDate(event.target.value); setError(''); }} />
           <Input type="time" label={t('common.time')} value={time} required disabled={saving} onChange={event => { setTime(event.target.value); setError(''); }} />
-          {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
+          {(error || (stale && !saving)) && (
+            <p className="text-sm text-red-600" role="alert">{stale ? t('medicineLog.changed') : error}</p>
+          )}
           <div className="flex gap-2">
             <Button type="button" variant="outline" className="flex-1" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" className="flex-1" disabled={saving || !logs}>{t(saving ? 'common.saving' : 'common.save')}</Button>
+            <Button type="submit" className="flex-1" disabled={saving || !logs || unchanged || stale}>{t(saving ? 'common.saving' : 'common.save')}</Button>
           </div>
         </form>
       </Card>

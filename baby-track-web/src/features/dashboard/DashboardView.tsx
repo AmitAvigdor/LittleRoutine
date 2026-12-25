@@ -38,7 +38,6 @@ import {
   Apple,
   LoaderCircle,
   ArrowRight,
-  Undo2,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import {
@@ -48,16 +47,7 @@ import {
 import { formatSleepStartedAt, getLatestFeedingStatus } from './dashboardFormatting';
 import { findNightSleepGroup, groupNightSleepSessions } from '@/features/sleep/sleepGrouping';
 import { getSolidFoodTimelineTimestamp } from '@/features/nutrition/solidFoodUtils';
-import { EditSessionModal } from '@/components/ui/EditSessionModal';
-import {
-  getRecentActivities,
-  type DashboardRecentActivity,
-} from './recentActivity';
-import {
-  deleteDashboardRecentActivity,
-  restoreDashboardRecentActivity,
-} from './recentActivityActions';
-import { UndoActivityDialog } from './UndoActivityDialog';
+import { formatMedicineDateTime } from '@/features/medical/medicineTime';
 
 type DashboardIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>;
 
@@ -146,7 +136,7 @@ function getSleepWakeTime(session: { startTime: string; duration: number }): str
 
 function formatMedicineLastGiven(timestamp: string | null, t: TFunction, language: string): string {
   if (!timestamp) return t('dashboard.never');
-  return parseISO(timestamp).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' });
+  return formatMedicineDateTime(timestamp, language);
 }
 
 // Get max doses per day based on frequency
@@ -185,7 +175,7 @@ const StatusCard = memo(function StatusCard({ title, Icon, iconBg, timeSince, su
 
   return (
     <button
-      className="routine-panel routine-row py-3"
+      className="routine-row status-row py-2.5"
       onClick={onClick}
     >
       <div
@@ -194,18 +184,18 @@ const StatusCard = memo(function StatusCard({ title, Icon, iconBg, timeSince, su
       >
         <Icon className="w-5 h-5" />
       </div>
-      <div className="flex-1 min-w-0 text-left">
-        <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{title}</p>
-        {timeSince ? (
-          <p className={clsx('text-lg font-bold', urgencyColor || 'text-gray-900')}>
-            {timeSince}
-          </p>
-        ) : (
-          <p className="text-sm text-gray-400 italic">{t('dashboard.noDataYet')}</p>
-        )}
-        {subtitle && timeSince && <p className="text-xs text-gray-500 truncate mt-0.5">{subtitle}</p>}
+      <div className="flex-1 min-w-0 text-start">
+        <p className="text-sm font-semibold">{title}</p>
+        {subtitle && timeSince && <p className="routine-caption mt-0.5">{subtitle}</p>}
       </div>
-      <ChevronRight className="w-5 h-5 text-gray-300 flex-shrink-0 rtl:rotate-180" />
+      {timeSince ? (
+        <span className={clsx('max-w-[40%] text-end text-sm font-bold text-balance', urgencyColor)}>
+          {timeSince}
+        </span>
+      ) : (
+        <span className="routine-caption">{t('dashboard.noDataYet')}</span>
+      )}
+      <ChevronRight className="w-4 h-4 text-gray-400 shrink-0 rtl:rotate-180" />
     </button>
   );
 });
@@ -303,11 +293,11 @@ const TodoItem = memo(function TodoItem({ Icon, iconBg, title, subtitle, done, o
       >
         <Icon className="w-5 h-5 text-white" />
       </div>
-      <div className="flex-1 text-left min-w-0">
+      <div className="flex-1 text-start min-w-0">
         <p className={clsx('font-semibold text-sm', done ? 'text-gray-400 line-through' : 'text-gray-900')}>
           {title}
         </p>
-        <p className={clsx('text-xs truncate mt-0.5', done ? 'text-gray-400' : 'text-gray-500')}>{subtitle}</p>
+        <p className={clsx('text-xs mt-0.5 whitespace-normal break-words', done ? 'text-gray-400' : 'text-gray-500')}>{subtitle}</p>
       </div>
       {done ? (
         <CheckCircle2 className="w-6 h-6 text-green-500 flex-shrink-0" />
@@ -403,44 +393,6 @@ const LiveTimerCard = memo(function LiveTimerCard({ timer, onClick, featured = f
   );
 });
 
-interface RecentActivityPresentation {
-  label: string;
-  timeSince: string;
-  Icon: DashboardIcon;
-  iconBg: string;
-}
-
-function getRecentActivityPresentation(
-  activity: DashboardRecentActivity,
-  t: TFunction,
-  now: Date
-): RecentActivityPresentation {
-  const timeSince = formatTimeSince(activity.timestamp, t, now);
-
-  switch (activity.sessionType) {
-    case 'breastfeeding':
-      return { label: t('activity.breastfeeding'), timeSince, Icon: Baby, iconBg: 'var(--poppy)' };
-    case 'pump':
-      return { label: t('activity.pumping'), timeSince, Icon: Droplets, iconBg: 'var(--blue)' };
-    case 'bottle':
-      return { label: t('activity.bottle'), timeSince, Icon: Milk, iconBg: 'var(--poppy)' };
-    case 'sleep':
-      return {
-        label: activity.session.type === 'night' ? t('routine.night') : t('activity.nap'),
-        timeSince,
-        Icon: Moon,
-        iconBg: 'var(--purple)',
-      };
-    case 'diaper':
-      return {
-        label: t('diaperScreen.diaperTitle', { type: t(activity.session.type === 'wet' ? 'activity.wetDiaper' : 'activity.fullDiaper') }),
-        timeSince,
-        Icon: Leaf,
-        iconBg: 'var(--mint)',
-      };
-  }
-}
-
 export function DashboardView() {
   const { t, i18n } = useTranslation();
   const language = i18n.language;
@@ -461,19 +413,9 @@ export function DashboardView() {
   const milkStash = useHomeStore((state) => state.milkStash);
   const upsertFeedingSession = useHomeStore((state) => state.upsertFeedingSession);
   const removeFeedingSession = useHomeStore((state) => state.removeFeedingSession);
-  const upsertPumpSession = useHomeStore((state) => state.upsertPumpSession);
-  const removePumpSession = useHomeStore((state) => state.removePumpSession);
-  const upsertBottleSession = useHomeStore((state) => state.upsertBottleSession);
-  const removeBottleSession = useHomeStore((state) => state.removeBottleSession);
   const upsertSleepSession = useHomeStore((state) => state.upsertSleepSession);
   const removeSleepSession = useHomeStore((state) => state.removeSleepSession);
-  const addOptimisticDiaperChange = useHomeStore((state) => state.addOptimisticDiaperChange);
-  const removeDiaperChange = useHomeStore((state) => state.removeDiaperChange);
   const [smartActionBusy, setSmartActionBusy] = useState<SmartSuggestionActionKind | null>(null);
-  const [editingActivity, setEditingActivity] = useState<DashboardRecentActivity | null>(null);
-  const [undoConfirmationActivity, setUndoConfirmationActivity] =
-    useState<DashboardRecentActivity | null>(null);
-  const [undoBusyId, setUndoBusyId] = useState<string | null>(null);
   const [suggestionNowMs, setSuggestionNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -628,7 +570,7 @@ export function DashboardView() {
       type: latest.type,
       details: t('dashboard.wokeAtFrom', {
         time: format(parseISO(wakeTime), language === 'he' ? 'HH:mm' : 'h:mm a'),
-        type: typeLabel.toLowerCase(),
+        type: typeLabel,
       }),
     };
   }, [sleepSessions, t, language]);
@@ -646,6 +588,7 @@ export function DashboardView() {
 
       return {
         id: medicine.id,
+        loading: !medicineLogs[medicine.id],
         medicine,
         dosesGiven,
         maxDoses,
@@ -726,18 +669,6 @@ export function DashboardView() {
       suggestionNowMs,
       language,
     ]
-  );
-
-  const recentActivities = useMemo(
-    () =>
-      getRecentActivities({
-        feedingSessions,
-        pumpSessions,
-        bottleSessions,
-        sleepSessions,
-        diaperChanges,
-      }),
-    [feedingSessions, pumpSessions, bottleSessions, sleepSessions, diaperChanges]
   );
 
   const smartSuggestionActionLabel = useMemo(() => {
@@ -872,112 +803,10 @@ export function DashboardView() {
     user,
   ]);
 
-  const upsertRecentActivity = useCallback((activity: DashboardRecentActivity) => {
-    if (useHomeStore.getState().activeBabyId !== activity.session.babyId) return;
-
-    switch (activity.sessionType) {
-      case 'breastfeeding':
-        upsertFeedingSession(activity.session);
-        break;
-      case 'pump':
-        upsertPumpSession(activity.session);
-        break;
-      case 'bottle':
-        upsertBottleSession(activity.session);
-        break;
-      case 'sleep':
-        upsertSleepSession(activity.session);
-        break;
-      case 'diaper':
-        addOptimisticDiaperChange(activity.session);
-        break;
-    }
-  }, [
-    addOptimisticDiaperChange,
-    upsertBottleSession,
-    upsertFeedingSession,
-    upsertPumpSession,
-    upsertSleepSession,
-  ]);
-
-  const removeRecentActivity = useCallback((activity: DashboardRecentActivity) => {
-    switch (activity.sessionType) {
-      case 'breastfeeding':
-        removeFeedingSession(activity.session.id);
-        break;
-      case 'pump':
-        removePumpSession(activity.session.id);
-        break;
-      case 'bottle':
-        removeBottleSession(activity.session.id);
-        break;
-      case 'sleep':
-        removeSleepSession(activity.session.id);
-        break;
-      case 'diaper':
-        removeDiaperChange(activity.session.id);
-        break;
-    }
-  }, [
-    removeBottleSession,
-    removeDiaperChange,
-    removeFeedingSession,
-    removePumpSession,
-    removeSleepSession,
-  ]);
-
-  const restoreRecentActivity = useCallback(async (activity: DashboardRecentActivity) => {
-    try {
-      const restoredActivity = await restoreDashboardRecentActivity(activity);
-      upsertRecentActivity(restoredActivity);
-      toast.success(t('dashboard.activityRestored'));
-    } catch (error) {
-      console.error('Error restoring recent dashboard activity:', error);
-      toast.error(t('dashboard.restoreFailed'));
-    }
-  }, [t, upsertRecentActivity]);
-
-  const handleUndoLatestActivity = useCallback(async (activity: DashboardRecentActivity) => {
-    if (undoBusyId) return;
-
-    setUndoBusyId(activity.session.id);
-    setEditingActivity((current) =>
-      current?.session.id === activity.session.id ? null : current
-    );
-    removeRecentActivity(activity);
-
-    try {
-      await deleteDashboardRecentActivity(activity);
-
-      toast.withUndo(
-        t('dashboard.activityUndone'),
-        () => {
-          void restoreRecentActivity(activity);
-        },
-        7000,
-        t('common.restore')
-      );
-    } catch (error) {
-      upsertRecentActivity(activity);
-      console.error('Error undoing recent dashboard activity:', error);
-      toast.error(t('dashboard.undoFailed'));
-    } finally {
-      setUndoBusyId(null);
-      setUndoConfirmationActivity(null);
-    }
-  }, [
-    removeRecentActivity,
-    restoreRecentActivity,
-    t,
-    undoBusyId,
-    upsertRecentActivity,
-  ]);
-
   const primaryTimer = activeTimers.find(timer => timer.type !== 'milk');
   const primarySleep = primaryTimer?.type === 'sleep'
     ? sleepSessions.find(session => session.id === primaryTimer.id)
     : undefined;
-  const latestEditableActivity = recentActivities[0];
   const primaryActionLabel = primaryTimer
     ? t('dashboard.continueActivity', { activity: primaryTimer.title })
     : smartSuggestionActionLabel ?? t('dashboard.openFeeding');
@@ -1002,7 +831,7 @@ export function DashboardView() {
   const babyAge = selectedBaby?.birthDate ? calculateBabyAge(selectedBaby.birthDate, language) : null;
 
   // Count incomplete medicine todos
-  const incompleteMedicineTodos = medicineTodos.filter(t => !t.isComplete);
+  const incompleteMedicineTodos = medicineTodos.filter(todo => !todo.isComplete && !todo.loading);
 
   return (
     <div className="routine-home">
@@ -1048,99 +877,9 @@ export function DashboardView() {
           <LiveTimerCard key={timer.id} timer={timer} onClick={() => navigate(timer.route)} />
         ))}
 
-        <QuickLog />
-
         <section>
-          <div className="routine-heading">
-            <h2 className="routine-title">{t('routine.recent')}</h2>
-            <Link className="routine-link" to="/timeline">{t('routine.seeAll')}<ChevronRight size={15} className="rtl:rotate-180" /></Link>
-          </div>
+          <h2 className="routine-title mb-3">{t('dashboard.status')}</h2>
           <div className="routine-panel">
-            {recentActivities.slice(0, 3).map(activity => {
-              const { label, timeSince, Icon, iconBg } = getRecentActivityPresentation(activity, t, new Date(suggestionNowMs));
-              const date = parseISO(activity.timestamp);
-              const detail = activity.sessionType === 'bottle'
-                ? `${activity.session.volume} ${activity.session.volumeUnit} · `
-                : activity.sessionType === 'breastfeeding' ? t('activity.' + activity.session.breastSide) + ' · ' : '';
-              return (
-                <button key={activity.sessionType + activity.session.id} className="routine-row recent-row"
-                  onClick={() => setEditingActivity(activity)}>
-                  <span className="routine-icon" style={{ color: iconBg }}><Icon width={21} height={21} /></span>
-                  <span className="grid flex-1 min-w-0">
-                    {label}
-                    <small className="routine-caption">{detail}{timeSince}</small>
-                  </span>
-                  <time dateTime={activity.timestamp} dir="ltr">{format(date, language === 'he' ? 'HH:mm' : 'h:mm a')}</time>
-                  <ChevronRight size={15} className="rtl:rotate-180" />
-                </button>
-              );
-            })}
-            {!latestEditableActivity && <p className="routine-caption p-5">{t('routine.emptyBody')}</p>}
-          </div>
-          {latestEditableActivity && (
-            <button className="routine-link undo-last" disabled={!!undoBusyId}
-              onClick={() => setUndoConfirmationActivity(latestEditableActivity)}>
-              <Undo2 size={15} />{t('dashboard.undoLast')}
-            </button>
-          )}
-        </section>
-
-        {favoriteFeatureIds.length > 0 && (
-          <section>
-            <div className="routine-heading">
-              <h2 className="routine-title">{t('routine.favorites')}</h2>
-              <Link className="routine-link" to="/more">{t('common.edit')}</Link>
-            </div>
-            <Shortcuts ids={favoriteFeatureIds} />
-          </section>
-        )}
-
-        {/* Today's To Do */}
-        {medicineTodos.length > 0 && (
-          <div>
-            <div className="flex items-center justify-between mb-3 px-1">
-              <div className="flex items-center gap-2">
-                <h3 className="routine-title">{t('dashboard.todayToDo')}</h3>
-              </div>
-              {incompleteMedicineTodos.length > 0 && (
-                <span className="text-xs font-semibold text-amber-600 bg-amber-100 px-2.5 py-1 rounded-full">
-                  {t('dashboard.pending', { count: incompleteMedicineTodos.length })}
-                </span>
-              )}
-            </div>
-            <div className="space-y-2">
-              {medicineTodos.map((todo) => (
-                <TodoItem
-                  key={todo.id}
-                  Icon={Pill}
-                  iconBg="#9c27b0"
-                  title={todo.medicine.name}
-                  subtitle={
-                    todo.maxDoses
-                      ? t('dashboard.dosesGiven', {
-                          given: todo.dosesGiven,
-                          max: todo.maxDoses,
-                          last: formatMedicineLastGiven(todo.lastGivenAt, t, language),
-                        })
-                      : t('dashboard.dosesGivenNoMax', {
-                          given: todo.dosesGiven,
-                          last: formatMedicineLastGiven(todo.lastGivenAt, t, language),
-                        })
-                  }
-                  done={todo.isComplete}
-                  onClick={() => navigate('/more/medicine')}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Status Cards */}
-        <div>
-          <div className="flex items-center gap-2 mb-3 px-1">
-            <h3 className="routine-title">{t('dashboard.status')}</h3>
-          </div>
-          <div className="space-y-2">
             {/* Last Feeding */}
             <StatusCard
               title={feedingStatusCard.title}
@@ -1174,7 +913,59 @@ export function DashboardView() {
               onClick={() => navigate(diaperStatusCard.route)}
             />
           </div>
-        </div>
+        </section>
+
+        <QuickLog />
+
+        {favoriteFeatureIds.length > 0 && (
+          <section>
+            <div className="routine-heading">
+              <h2 className="routine-title">{t('routine.favorites')}</h2>
+              <Link className="routine-link" to="/more">{t('common.edit')}</Link>
+            </div>
+            <Shortcuts ids={favoriteFeatureIds} />
+          </section>
+        )}
+
+        {/* Today's To Do */}
+        {medicineTodos.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-3 px-1">
+              <div className="flex items-center gap-2">
+                <h3 className="routine-title">{t('dashboard.todayToDo')}</h3>
+              </div>
+              {incompleteMedicineTodos.length > 0 && (
+                <span className="text-xs font-semibold text-amber-600 bg-amber-100 px-2.5 py-1 rounded-full">
+                  {t('dashboard.pending', { count: incompleteMedicineTodos.length })}
+                </span>
+              )}
+            </div>
+            <div className="space-y-2">
+              {medicineTodos.map((todo) => (
+                <TodoItem
+                  key={todo.id}
+                  Icon={Pill}
+                  iconBg="#9c27b0"
+                  title={todo.medicine.name}
+                  subtitle={
+                    todo.loading ? t('common.loading') : todo.maxDoses
+                      ? t('dashboard.dosesGiven', {
+                          given: todo.dosesGiven,
+                          max: todo.maxDoses,
+                          last: formatMedicineLastGiven(todo.lastGivenAt, t, language),
+                        })
+                      : t('dashboard.dosesGivenNoMax', {
+                          given: todo.dosesGiven,
+                          last: formatMedicineLastGiven(todo.lastGivenAt, t, language),
+                        })
+                  }
+                  done={todo.isComplete}
+                  onClick={() => navigate('/more/medicine')}
+                />
+              ))}
+            </div>
+          </div>
+        )}
 
         <section>
           <h2 className="routine-title mb-3">{t('dashboard.todaySummary')}</h2>
@@ -1191,27 +982,6 @@ export function DashboardView() {
         {/* Bottom spacing */}
         <div className="h-4" />
       </div>
-
-      {editingActivity && (
-        <EditSessionModal
-          key={`${editingActivity.sessionType}-${editingActivity.session.id}`}
-          isOpen={true}
-          onClose={() => setEditingActivity(null)}
-          sessionType={editingActivity.sessionType}
-          session={editingActivity.session}
-        />
-      )}
-
-      {undoConfirmationActivity && (
-        <UndoActivityDialog
-          activityLabel={
-            getRecentActivityPresentation(undoConfirmationActivity, t, new Date()).label
-          }
-          busy={undoBusyId === undoConfirmationActivity.session.id}
-          onCancel={() => setUndoConfirmationActivity(null)}
-          onConfirm={() => void handleUndoLatestActivity(undoConfirmationActivity)}
-        />
-      )}
     </div>
   );
 }

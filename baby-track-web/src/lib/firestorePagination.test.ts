@@ -10,6 +10,8 @@ const firestoreMocks = vi.hoisted(() => ({
   startAfter: vi.fn(),
   onSnapshot: vi.fn(),
   getDocs: vi.fn(),
+  doc: vi.fn(),
+  runTransaction: vi.fn(),
 }));
 
 vi.mock('firebase/firestore', () => ({
@@ -17,7 +19,7 @@ vi.mock('firebase/firestore', () => ({
   arrayUnion: vi.fn(),
   collection: firestoreMocks.collection,
   deleteDoc: vi.fn(),
-  doc: vi.fn(),
+  doc: firestoreMocks.doc,
   documentId: firestoreMocks.documentId,
   getDoc: vi.fn(),
   getDocs: firestoreMocks.getDocs,
@@ -25,7 +27,7 @@ vi.mock('firebase/firestore', () => ({
   onSnapshot: firestoreMocks.onSnapshot,
   orderBy: firestoreMocks.orderBy,
   query: firestoreMocks.query,
-  runTransaction: vi.fn(),
+  runTransaction: firestoreMocks.runTransaction,
   startAfter: firestoreMocks.startAfter,
   Timestamp: class Timestamp {},
   updateDoc: vi.fn(),
@@ -40,7 +42,7 @@ vi.mock('@/stores/appStore', () => ({
   },
 }));
 
-import { getActivityPage, subscribeToFeedingSessions } from './firestore';
+import { getActivityPage, subscribeToFeedingSessions, subscribeToMedicineLogs, updateMedicineLogTime } from './firestore';
 
 function createDocument(id: string, startTime: string) {
   const data = {
@@ -122,5 +124,52 @@ describe('Firestore ordered queries and pagination', () => {
       cursor.sortValue,
       cursor.documentId
     );
+  });
+});
+
+describe('Dose time corrections', () => {
+  const timestamp = '2025-01-02T07:15:00.000Z';
+  const log = {
+    id: 'dose', medicineId: 'med', babyId: 'baby', userId: 'user',
+    givenBy: 'Parent', notes: 'Notes', timestamp,
+    createdAt: timestamp, updatedAt: timestamp,
+  };
+  const corrected = '2025-01-02T06:05:00.000Z';
+  const ref = { id: log.id };
+  const update = vi.fn();
+
+  function mockTransaction(current: typeof log | null) {
+    firestoreMocks.doc.mockReturnValue(ref);
+    const get = vi.fn().mockResolvedValue({ exists: () => !!current, data: () => current });
+    firestoreMocks.runTransaction.mockImplementation((_db, run) => run({ get, update }));
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('patches only the original dose time and returns it when history reopens', async () => {
+    mockTransaction(log);
+    await updateMedicineLogTime(log, corrected);
+    expect(firestoreMocks.doc).toHaveBeenCalledWith(expect.anything(), 'medicineLogs', log.id);
+    expect(update).toHaveBeenCalledExactlyOnceWith(ref, { timestamp: corrected, updatedAt: expect.any(String) });
+    const saved = { ...log, ...update.mock.calls[0][1] };
+    firestoreMocks.onSnapshot.mockImplementationOnce((_query, onNext) => {
+      onNext({ docs: [{ id: log.id, data: () => saved }] });
+      return vi.fn();
+    });
+    const callback = vi.fn();
+    subscribeToMedicineLogs(log.medicineId, callback);
+    expect(firestoreMocks.orderBy).toHaveBeenCalledWith('timestamp', 'desc');
+    expect(callback).toHaveBeenCalledWith([saved]);
+  });
+
+  it.each([
+    null,
+    { ...log, timestamp: '2025-01-02T07:25:00.000Z' },
+    { ...log, medicineId: 'other' },
+    { ...log, babyId: 'other' },
+  ])('refuses to overwrite a changed, unrelated or deleted dose (%#)', async current => {
+    mockTransaction(current);
+    await expect(updateMedicineLogTime(log, corrected)).rejects.toThrow();
+    expect(update).not.toHaveBeenCalled();
   });
 });
